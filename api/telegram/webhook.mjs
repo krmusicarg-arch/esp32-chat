@@ -65,7 +65,7 @@ export default async function telegramWebhook(req, res) {
         })),
         shouldRespondToGroup: (question) => (
           /\?/u.test(question)
-          && /\b(?:qu[eé] tenemos|qu[eé] hay|cu[aá]ndo es|qu[eé] dijo|qu[eé] hab[ií]amos|agenda|cumplea[nñ]os|recordame|recordatorio|calendario|clima|evento)\b/iu.test(question)
+          && /\b(?:qu[eé] tenemos|qu[eé] hay|cu[aá]ndo es|qu[eé] dijo|qu[eé] hab[ií]amos|agenda|cumplea[nñ]os|recordame|recordatorio|calendario|clima|evento|autoscan|auto\s*scan|escaneo|diagn[oó]stico|ecosport|od[oó]metro|kilometraje|combustible|autonom[ií]a|dtc|c[oó]digo(?:s)?\s+de\s+falla(?:s)?)\b/iu.test(question)
         ),
         processText: async (incoming) => {
           const { memberId, question } = incoming;

@@ -521,3 +521,32 @@ reconocimiento de voz no se modificó.
 - [Vercel Schedules: límites](https://vercel.com/docs/schedules/limits)
 - [Supabase Cron](https://supabase.com/docs/guides/cron)
 - [Planes Supabase](https://supabase.com/pricing)
+
+## AutoScan AI (ingesta manual)
+
+El módulo local está en `mecanico/AutoScanAI`. Python/OpenBot produce el diagnóstico; la persona inicia cada análisis mediante `Iniciar_AutoScanAI.bat`. El backend no ejecuta OpenBot, Python ni comandos locales. Para recibir resultados, configura `AUTOSCAN_API_TOKEN` con un secreto aleatorio de al menos 32 caracteres tanto en el backend (Vercel y `.env` local) como en el entorno local de AutoScanAI. Este token es distinto de `ASSISTANT_DEVICE_TOKEN` y de `SUPABASE_SERVICE_ROLE_KEY`.
+
+La ingesta autenticada es `POST /api/autoscan/scans` con `Authorization: Bearer <AUTOSCAN_API_TOKEN>` y `Content-Type: application/json`. El backend valida el payload e invoca una función SQL transaccional e idempotente: reintentar el mismo `scan_id` con el mismo `content_sha256` no duplica datos; reutilizarlo con otro contenido se rechaza. Un estado `complete` requiere los cinco especialistas y `diagnostic-coordinator` con resultados.
+
+Las lecturas autenticadas disponibles son `GET /api/autoscan/scans` (filtros `vehicle_id`, `from`, `to`, `dtc`, `status`, paginación `limit`/`offset`), `/latest`, `/:id`, `/:id/report`, `/:id/measurements`, `/:id/dtcs`, `/:id/agents`, `/api/autoscan/vehicles` y `/api/autoscan/vehicles/:id`. La PWA usa sesión móvil firmada y Telegram ingresa al mismo módulo conversacional/Gemini para consultar Supabase; no hay una lógica histórica separada por canal.
+
+Antes de habilitarlo, revisar y aplicar manualmente `database/migrations/20261130_autoscan_ai.sql` en el proyecto Supabase existente. La migración crea las tablas `autoscan_*` solo si faltan, activa RLS y limita las escrituras a `service_role`; no ejecutarla desde la aplicación. AutoScanAI envía el POST al backend y nunca recibe la service role key. Ejemplo mínimo del sobre HTTP:
+
+```json
+{
+  "scan_id": "f5a6b7c8-d9e0-4123-8f45-6789abcdef01",
+  "content_sha256": "<64 caracteres hexadecimales del contenido>",
+  "vehicle": { "make": "Ford", "model": "EcoSport", "model_year": 2010 },
+  "scan": { "started_at": "2026-11-30T10:00:00-03:00", "duration_s": 572, "sample_count": 286 },
+  "source_files": { "json": "scanner.json", "csv": "scanner.csv" },
+  "communication": {},
+  "metrics": {},
+  "dtcs": [],
+  "agent_runs": [],
+  "report": { "status": "incomplete" },
+  "report_markdown": "",
+  "processing_status": "incomplete"
+}
+```
+
+Una ingesta aceptada responde `201` con `{"status":"ok","scan":{"scan_id":"…","vehicle_id":"…","status":"stored"}}`. Para pasos y limitaciones, ver `mecanico/AutoScanAI/README.md`.
