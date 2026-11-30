@@ -35,6 +35,7 @@ function dateLabel(date) {
 
 function formatLocation(place) {
   if (place.source === "device") return { name: "Tu ubicación actual", admin1: "", country: "" };
+  if (place.source === "home") return { name: "Casa", admin1: "Córdoba", country: "Argentina" };
   return {
     name: place.name,
     city: place.name,
@@ -266,7 +267,7 @@ export function createWeatherAssistant({
     return { ...place };
   }
 
-  return async function answerWeatherQuestion({ question }) {
+  return async function answerWeatherQuestion({ question, homeLocation = false }) {
     const intent = detectWeatherIntent(question, clock());
     if (!intent) return null;
     try {
@@ -302,7 +303,17 @@ export function createWeatherAssistant({
       );
       let place;
       const requestedLocation = requestedLocations[0] || intent.location;
-      if (requestedLocation) {
+      if (homeLocation) {
+        place = {
+          name: "Casa",
+          admin1: "Córdoba",
+          country: "Argentina",
+          latitude: -31.3102388,
+          longitude: -64.2929107,
+          timezone: "auto",
+          source: "home",
+        };
+      } else if (requestedLocation) {
         place = await resolvePlace(requestedLocation);
       } else if (asksCurrentLocation) {
         return { status: "location_not_found", answer: "Para consultar tu ubicación actual necesito identificar primero una localidad de Argentina. Decime la ciudad y la provincia.", weather: { type: "weather_response", intent: intent.intent, needsClarification: true, source: "GeoNames" } };
