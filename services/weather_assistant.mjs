@@ -336,7 +336,9 @@ export function createWeatherAssistant({
         }
         localIntent.date = localDate;
       }
-      const selectedItems = selectDays(forecast, localIntent);
+      const selectedItems = homeLocation
+        ? forecast.days.slice(0, 5)
+        : selectDays(forecast, localIntent);
       const days = period === WEATHER_INTENTS.HOURLY ? [] : selectedItems.map(dayForCard);
       const hours = period === WEATHER_INTENTS.HOURLY ? selectedItems.map(hourForCard) : [];
       const showCurrent = period === WEATHER_INTENTS.CURRENT;
@@ -344,7 +346,7 @@ export function createWeatherAssistant({
         type: "weather_response",
         intent: intent.intent,
         period,
-        periodLabel: periodLabel(period, intent.dayOffset),
+        periodLabel: homeLocation ? "Próximos 5 días" : periodLabel(period, intent.dayOffset),
         location: formatLocation(place),
         timezone: forecast.timezone,
         updatedAt: forecast.fetchedAt,
