@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createExpensesApi } from "./lib/expenses_api.mjs";
+import { formatExpenseAmount } from "./lib/assistant.mjs";
 import { createMobileSessionToken } from "./lib/mobile_auth.mjs";
 const member="11111111-1111-4111-8111-111111111111", secret="s".repeat(32);
 function fixture(){const db={rows:[],async insert(t,row){this.rows.push({...row,id:"expense-1"});return [this.rows.at(-1)];},async select(t,q){if(t==="family_members")return [{id:member,name:"Ana"}];let id=q.get("id")?.slice(3);return this.rows.filter(x=>!id||x.id===id).filter(x=>!q.has("category")||x.category===q.get("category").slice(3)).filter(x=>!q.has("status")||x.status===q.get("status").slice(3)).filter(x=>q.getAll("expense_date").every(f=>{const [op,...rest]=f.split(".");const v=rest.join(".");return op==="gte"?x.expense_date>=v:op==="lt"?x.expense_date<v:op==="lte"?x.expense_date<=v:true;}));},async update(t,q,v){this.rows=this.rows.map(x=>x.id===q.get("id")?.slice(3)?{...x,...v}:x);return this.rows;}};return db;}
@@ -10,3 +11,7 @@ test("rejects unauthenticated and non-positive amount",async()=>{const api=creat
 test("updates payment state and cancels without deleting",async()=>{const db=fixture(),api=createExpensesApi({config:{mobileSessionSecret:secret},supabase:db});await call(api,{method:"POST",body:{description:"Gas",category:"servicios",amount:100,status:"pending"}});const paid=await call(api,{method:"PATCH",path:"/api/expenses/expense-1",body:{status:"paid"}});assert.ok(paid.body.expense.paid_at);const cancelled=await call(api,{method:"DELETE",path:"/api/expenses/expense-1"});assert.equal(cancelled.body.expense.status,"cancelled");assert.equal(db.rows.length,1);});
 
 test("filters movements and summarizes monthly totals by category",async()=>{const db=fixture(),api=createExpensesApi({config:{mobileSessionSecret:secret},supabase:db});await call(api,{method:"POST",body:{description:"Luz EPEC",category:"servicios",amount:85000,status:"paid",expense_date:"2026-12-01"}});await call(api,{method:"POST",body:{description:"Compra",category:"supermercado",amount:12000,status:"pending",expense_date:"2026-11-30"}});const list=await call(api,{path:"/api/expenses?category=servicios&month=12&year=2026"});assert.equal(list.body.expenses.length,1);const summary=await call(api,{path:"/api/expenses/summary?month=12&year=2026"});assert.equal(summary.status,200,JSON.stringify(summary));assert.equal(summary.body.summary.paid_total,85000);assert.equal(summary.body.summary.pending_total,0);assert.equal(summary.body.summary.currency,"ARS");assert.equal(summary.body.summary.by_category.servicios,85000);assert.equal(summary.body.summary.monthly.length,12);});
+test("formats chat expense amounts like the numeric database value",()=>{
+ assert.equal(formatExpenseAmount(280000),"280000.00");
+ assert.equal(formatExpenseAmount(280000.5),"280000.50");
+});
