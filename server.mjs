@@ -5,6 +5,7 @@ import { createSupabaseClient } from "./database/supabase.mjs";
 import { createFamilyApiHandler } from "./lib/family_api.mjs";
 import { createMobileSessionHandler } from "./lib/mobile_auth.mjs";
 import { createWeatherHandler } from "./lib/weather_controller.mjs";
+import { createExpensesApi } from "./lib/expenses_api.mjs";
 import { createReadApiHandler } from "./lib/read_api.mjs";
 import { createAutoscanApiHandler } from "./lib/autoscan_api.mjs";
 import { createWeatherSummary } from "./services/weather_service.mjs";
@@ -34,6 +35,7 @@ const familyApiHandler = createFamilyApiHandler({
 const mobileSessionHandler = createMobileSessionHandler({ config, supabase });
 const familyMessagesHandler = createFamilyMessagesApiHandler({ config, supabase });
 const weatherHandler = createWeatherHandler({ config });
+const expensesHandler = createExpensesApi({ config, supabase });
 const readApiHandler = createReadApiHandler({
   config,
   supabase,
@@ -70,6 +72,10 @@ const server = createServer((req, res) => {
   }
   if (familyPath.startsWith("/autoscan/")) {
     autoscanApiHandler(req, res);
+    return;
+  }
+  if (familyPath === "/expenses" || familyPath.startsWith("/expenses/")) {
+    expensesHandler(req, res);
     return;
   }
   if (familyPath === "/weather") {

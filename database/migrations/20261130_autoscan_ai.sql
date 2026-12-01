@@ -191,10 +191,10 @@ BEGIN
   END IF;
 
   v_key := COALESCE(NULLIF(v_vehicle->>'vehicle_key',''), NULLIF(v_vehicle->>'vin',''),
-    encode(digest(lower(concat_ws('|', COALESCE(v_vehicle->>'marca',v_vehicle->>'make',''),
+    lower(concat_ws('|', COALESCE(v_vehicle->>'marca',v_vehicle->>'make',''),
       COALESCE(v_vehicle->>'modelo',v_vehicle->>'model',''),
       COALESCE(v_vehicle->>'anio',v_vehicle->>'model_year',''),
-      COALESCE(v_vehicle->>'motor',v_vehicle->>'engine',''))), 'sha256'), 'hex'));
+      COALESCE(v_vehicle->>'motor',v_vehicle->>'engine',''))));
 
   INSERT INTO autoscan_vehicles(owner_member_id, vehicle_key, make, model, model_year, trim, engine, drivetrain, vin, metadata)
   VALUES (p_owner_member_id, v_key,
