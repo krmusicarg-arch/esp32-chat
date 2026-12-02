@@ -152,7 +152,7 @@ test("valid WebM signature is accepted and an invalid Groq key is handled safely
   const boundary = "webm-boundary";
   const webm = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x93, 0x42, 0x82]);
   const body = Buffer.concat([
-    Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="audio"; filename="clip.webm"\r\nContent-Type: audio/webm\r\n\r\n`),
+    Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="audio"; filename="clip.webm"\r\nContent-Type: audio/webm;codecs=opus\r\n\r\n`),
     webm,
     Buffer.from(`\r\n--${boundary}--\r\n`),
   ]);

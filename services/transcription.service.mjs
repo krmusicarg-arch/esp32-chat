@@ -113,7 +113,8 @@ function extractAudio(body, contentType, headers = {}) {
       const part = body.subarray(headerEnd + 4, next - 2);
       if (!part.length) throw fail(400, "invalid_audio");
       if (part.length > MAX_AUDIO_BYTES) throw fail(413, "audio_too_large");
-      const declaredMime = /^content-type:\s*([^\r\n]+)/im.exec(headers)?.[1]?.trim().toLowerCase();
+      const declaredMime = /^content-type:\s*([^\r\n]+)/im.exec(headers)?.[1]
+        ?.split(";", 1)[0].trim().toLowerCase();
       const actualMime = mimeForBytes(part);
       if (!actualMime || !MIME_EXTENSIONS.has(actualMime)
           || (declaredMime && declaredMime !== "application/octet-stream"
