@@ -216,7 +216,7 @@ una instrucción expresa. Usa `GMAIL_FETCH_EMAILS`,
    | --- | --- | --- |
    | `AI_PROVIDER` | No | `groq` o `gemini`. Si se omite, usa Groq cuando existe `GROQ_API_KEY`; si no, usa Gemini |
    | `AI_FALLBACK_PROVIDER` | No | `gemini`, `groq` o `none`. Si se omite y están configuradas ambas claves, usa el otro proveedor como respaldo |
-   | `GROQ_API_KEY` | Si se usa Groq | Clave de Groq, solo en Vercel |
+   | `GROQ_API_KEY` | Si se usa Groq | Clave de Groq, solo en Vercel. Se usa tanto por la IA actual como por Whisper; nunca se copia a la PWA ni al ESP32 |
    | `GROQ_MODEL` | No | Por defecto `openai/gpt-oss-120b`; también se puede configurar `qwen/qwen3.8-27b` |
    | `GEMINI_API_KEY` | Si se usa Gemini | Clave de Gemini, solo en Vercel; necesaria también para usarlo como respaldo |
    | `GEMINI_MODEL` | No | Por defecto `gemini-3.5-flash-lite` |
@@ -455,6 +455,30 @@ vinculada a ese integrante. La app la envía como Bearer a `POST /api/chat`.
 La sesión expira y entonces se vuelve a pedir el código. Nunca copies el código,
 la clave de firma, el token del dispositivo o claves de Gemini/Tavily al bundle
 de Vite.
+
+### Transcripción de voz para la PWA y ESP32-S3
+
+`POST /api/transcribe` recibe `multipart/form-data` con un campo `file` o
+`audio`, junto con la sesión familiar existente en `Authorization: Bearer …`.
+Acepta WebM/Opus, WAV PCM, Ogg, MP4/M4A, MP3 y FLAC, hasta 4 MiB y 120
+segundos. Verifica la firma del contenedor; para WAV valida PCM y calcula la
+duración desde los bloques de audio. La PWA envía el tiempo medido y el backend
+vuelve a comprobar la duración WAV y el tiempo que informa Groq para los otros
+contenedores.
+
+La respuesta correcta tiene `success`, `text`, `language`, `provider` y
+`model`. Este endpoint solo transcribe: la PWA pasa el texto a `/api/chat` con
+el `conversation_id` que ya usa, por lo que historial y memoria permanecen en
+el flujo existente.
+
+Para enviar PCM crudo desde un ESP32, manda el cuerpo binario como
+`application/octet-stream` con `X-Audio-Format: pcm_s16le`,
+`X-Audio-Sample-Rate: 16000`, `X-Audio-Channels: 1`,
+`X-Audio-Duration-Ms: <duración>` y la misma sesión Bearer. El backend lo
+encapsula en WAV PCM mono antes de llamar a Groq. No se guardan grabaciones ni
+se escriben en logs. Configura `GROQ_API_KEY` en las variables de entorno de
+Vercel; para desarrollo local, agrégala al `.env` ignorado por Git a partir de
+`.env.example`.
 
 Las conversaciones móviles reutilizan el endpoint, el contexto, las memorias y
 las tablas existentes. No se agrega un esquema ni tablas nuevas. El valor

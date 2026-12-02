@@ -12,6 +12,7 @@ import { createWeatherSummary } from "./services/weather_service.mjs";
 import { createFamilyMessagesApiHandler } from "./lib/family_messages_api.mjs";
 import entornoHandler from "./api/entorno.mjs";
 import telegramWebhookHandler from "./api/telegram/webhook.mjs";
+import { createTranscriptionHandler } from "./services/transcription.service.mjs";
 
 try {
   if (typeof process.loadEnvFile === "function") {
@@ -33,6 +34,7 @@ const familyApiHandler = createFamilyApiHandler({
   supabase,
 });
 const mobileSessionHandler = createMobileSessionHandler({ config, supabase });
+const transcriptionHandler = createTranscriptionHandler({ config });
 const familyMessagesHandler = createFamilyMessagesApiHandler({ config, supabase });
 const weatherHandler = createWeatherHandler({ config });
 const expensesHandler = createExpensesApi({ config, supabase });
@@ -60,6 +62,10 @@ const server = createServer((req, res) => {
   }
   if (familyPath === "/mobile/session") {
     mobileSessionHandler(req, res);
+    return;
+  }
+  if (familyPath === "/transcribe") {
+    transcriptionHandler(req, res);
     return;
   }
   if (familyPath === "/family-messages") {
