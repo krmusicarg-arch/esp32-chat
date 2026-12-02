@@ -272,21 +272,25 @@ export function parseCalendarRange(question, now = new Date(), timeZone = DEFAUL
   };
 }
 
-function findEvents(data) {
+function findEventPage(data) {
   if (typeof data === "string") {
     try {
-      return findEvents(JSON.parse(data));
+      return findEventPage(JSON.parse(data));
     } catch {
-      return [];
+      return { events: [], nextPageToken: null };
     }
   }
-  if (Array.isArray(data)) return data;
-  if (!data || typeof data !== "object") return [];
-  if (Array.isArray(data.items)) return data.items;
-  if (Array.isArray(data.events)) return data.events;
-  if (data.response_data) return findEvents(data.response_data);
-  if (data.data) return findEvents(data.data);
-  return [];
+  if (Array.isArray(data)) return { events: data, nextPageToken: null };
+  if (!data || typeof data !== "object") return { events: [], nextPageToken: null };
+  const nextPageToken = typeof data.nextPageToken === "string" ? data.nextPageToken : null;
+  if (Array.isArray(data.items)) return { events: data.items, nextPageToken };
+  if (Array.isArray(data.events)) return { events: data.events, nextPageToken };
+  for (const nested of [data.response_data, data.data]) {
+    if (nested == null) continue;
+    const page = findEventPage(nested);
+    return { ...page, nextPageToken: page.nextPageToken || nextPageToken };
+  }
+  return { events: [], nextPageToken };
 }
 
 function truncate(value, maximum) {
@@ -329,59 +333,76 @@ export async function listCalendarEvents({
     throw new CalendarApiError("calendar_user_id_required");
   }
 
-  const body = {
+  const argumentsBase = {
+    calendarId: calendarId || "primary",
+    timeMin: range.timeMin,
+    timeMax: range.timeMax,
+    timeZone: range.timeZone,
+    singleEvents: true,
+    orderBy: "startTime",
+    maxResults: 2500,
+    fields: "items(id,status,summary,description,location,start,end,attendees,hangoutLink,htmlLink,eventType,transparency),nextPageToken",
+  };
+  const bodyBase = {
     ...(connectedAccountId ? { connected_account_id: connectedAccountId } : {}),
     ...(userId ? { user_id: userId } : {}),
-    arguments: {
-      calendarId: calendarId || "primary",
-      timeMin: range.timeMin,
-      timeMax: range.timeMax,
-      timeZone: range.timeZone,
-      singleEvents: true,
-      orderBy: "startTime",
-      maxResults: 50,
-      fields: "items(id,status,summary,description,location,start,end,attendees,hangoutLink,htmlLink,eventType,transparency),nextPageToken",
-    },
   };
+  const rawEvents = [];
+  const seenPageTokens = new Set();
+  let pageToken = null;
+  do {
+    const body = {
+      ...bodyBase,
+      arguments: { ...argumentsBase, ...(pageToken ? { pageToken } : {}) },
+    };
+    let response;
+    try {
+      response = await fetchImpl(COMPOSIO_EXECUTE_URL, {
+        method: "POST",
+        headers: {
+          "x-api-key": apiKey,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(15000),
+      });
+    } catch (error) {
+      throw new CalendarApiError("calendar_unavailable", error);
+    }
 
-  let response;
-  try {
-    response = await fetchImpl(COMPOSIO_EXECUTE_URL, {
-      method: "POST",
-      headers: {
-        "x-api-key": apiKey,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(15000),
-    });
-  } catch (error) {
-    throw new CalendarApiError("calendar_unavailable", error);
-  }
+    let payload = null;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
 
-  let payload = null;
-  try {
-    payload = await response.json();
-  } catch {
-    payload = null;
-  }
+    if (!response.ok) {
+      const code = response.status === 401 || response.status === 403
+        ? "calendar_unauthorized"
+        : "calendar_unavailable";
+      throw new CalendarApiError(code, null, {
+        http_status: response.status,
+        ...(composioErrorDetails(payload) || {}),
+      });
+    }
+    if (payload?.successful === false || payload?.error) {
+      throw new CalendarApiError("calendar_error", null, composioErrorDetails(payload));
+    }
 
-  if (!response.ok) {
-    const code = response.status === 401 || response.status === 403
-      ? "calendar_unauthorized"
-      : "calendar_unavailable";
-    throw new CalendarApiError(code, null, {
-      http_status: response.status,
-      ...(composioErrorDetails(payload) || {}),
-    });
-  }
-  if (payload?.successful === false || payload?.error) {
-    throw new CalendarApiError("calendar_error", null, composioErrorDetails(payload));
-  }
+    const page = findEventPage(payload?.data ?? payload);
+    rawEvents.push(...page.events);
+    pageToken = page.nextPageToken;
+    if (pageToken) {
+      if (seenPageTokens.has(pageToken)) {
+        throw new CalendarApiError("calendar_pagination_error");
+      }
+      seenPageTokens.add(pageToken);
+    }
+  } while (pageToken);
 
-  const events = findEvents(payload?.data)
+  const events = rawEvents
     .filter((event) => event?.status !== "cancelled")
-    .slice(0, 50)
     .map(summarizeEvent);
 
   return {
