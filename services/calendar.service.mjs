@@ -182,6 +182,32 @@ function extractSpecificDate(text, now, timeZone) {
   return null;
 }
 
+function extractMonthRange(text, now, timeZone) {
+  const today = zonedDateParts(now, timeZone);
+  const match = text.match(/\b(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre)(?:\s+de\s+(20\d{2}))?\b/);
+  if (match) {
+    const month = MONTHS.get(match[1]);
+    const year = Number(match[2] || today.year);
+    return {
+      start: dateToString({ year, month, day: 1 }),
+      end: dateToString(month === 12
+        ? { year: year + 1, month: 1, day: 1 }
+        : { year, month: month + 1, day: 1 }),
+      label: `${match[1]}${match[2] ? ` de ${year}` : ""}`,
+    };
+  }
+  if (/\b(?:este|actual)\s+mes\b/.test(text)) {
+    return {
+      start: dateToString({ ...today, day: 1 }),
+      end: dateToString(today.month === 12
+        ? { year: today.year + 1, month: 1, day: 1 }
+        : { year: today.year, month: today.month + 1, day: 1 }),
+      label: "este mes",
+    };
+  }
+  return null;
+}
+
 export function parseCalendarRange(question, now = new Date(), timeZone = DEFAULT_TIME_ZONE) {
   const text = normalizeCalendarText(question);
   const today = dateToString(zonedDateParts(now, timeZone));
@@ -191,8 +217,13 @@ export function parseCalendarRange(question, now = new Date(), timeZone = DEFAUL
 
   const weekdays = text.match(/\b(domingo|lunes|martes|miercoles|jueves|viernes|sabado)\b/);
   const specific = extractSpecificDate(text, now, timeZone);
+  const month = specific ? null : extractMonthRange(text, now, timeZone);
 
-  if (/\bpasado manana\b/.test(text)) {
+  if (month) {
+    start = month.start;
+    end = month.end;
+    label = month.label;
+  } else if (/\bpasado manana\b/.test(text)) {
     start = addDays(today, 2);
     end = addDays(start, 1);
     label = "pasado mañana";
