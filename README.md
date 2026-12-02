@@ -400,6 +400,7 @@ responden con `cache-control: no-store`. Con token de dispositivo hay que enviar
 | `GET /api/tasks?status=open\|all&limit=20` | Tareas de la familia; `open` es el valor por defecto. |
 | `GET /api/reminders?hours=24&limit=10` | Recordatorios pendientes en la ventana indicada. |
 | `GET /api/agenda?latitude=&longitude=` | Tareas abiertas, recordatorios próximos, cumpleaños y clima opcional. |
+| `GET /api/calendar?month=&year=` | Eventos del calendario del integrante autenticado para el mes solicitado. |
 | `GET /api/family-messages?limit=50&offset=0` | Historial familiar, integrantes activos y cantidad sin leer. Requiere sesión móvil. |
 | `GET /api/family-messages?unread_only=true` | Mensajes pendientes para el integrante autenticado. |
 | `GET /api/family-messages?message_id=<UUID>` | Estado de lectura individual por integrante. |

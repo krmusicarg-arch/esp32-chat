@@ -50,6 +50,7 @@ const READ_API_PATHS = [
   "/tasks",
   "/reminders",
   "/agenda",
+  "/calendar",
 ];
 
 const server = createServer((req, res) => {
