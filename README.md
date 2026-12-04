@@ -222,6 +222,8 @@ una instrucción expresa. Usa `GMAIL_FETCH_EMAILS`,
    | `GEMINI_MODEL` | No | Por defecto `gemini-3.5-flash-lite` |
    | `TAVILY_API_KEY` | Sí | Clave de Tavily, solo en Vercel |
    | `ASSISTANT_DEVICE_TOKEN` | Sí | Token aleatorio, mínimo 24 caracteres |
+   | `ESP32_READ_API_USERNAME` | Para lectura ESP32 | Usuario genérico opcional; habilita solo clima y recordatorios cuando se configura junto con su contraseña |
+   | `ESP32_READ_API_PASSWORD` | Para lectura ESP32 | Contraseña genérica de al menos 24 bytes. Se envía como HTTP Basic Auth exclusivamente por HTTPS |
    | `UPSTASH_REDIS_REST_URL` | Sí | Endpoint REST HTTPS de Redis |
    | `UPSTASH_REDIS_REST_TOKEN` | Sí | Token de escritura de Redis |
    | `SUPABASE_URL` | Sí | URL HTTPS del proyecto Supabase |
@@ -379,6 +381,21 @@ para esa consulta; el endpoint no guarda conversaciones ni memorias.
 }
 ```
 
+## Credenciales genéricas de solo lectura para ESP32
+
+Configura juntas `ESP32_READ_API_USERNAME` y `ESP32_READ_API_PASSWORD` en Vercel.
+La contraseña debe tener al menos 24 bytes. La ESP32 enviará ambas mediante
+`Authorization: Basic <base64(usuario:contraseña)>`; usa siempre HTTPS. Estas
+credenciales habilitan únicamente:
+
+- `POST /api/weather`, con el mismo JSON de consulta meteorológica mostrado arriba.
+- `GET /api/reminders?hours=24&limit=10`, que devuelve recordatorios familiares.
+
+Para recordatorios no hace falta `speaker_id`: el resultado es familiar. Las
+credenciales no habilitan chat, calendario, gastos, tareas, ni operaciones que
+modifiquen datos. Si no se configuran ambas variables, la autenticación Basic
+queda desactivada y siguen funcionando los métodos de autenticación actuales.
+
 Una pregunta general como “¿Qué es un amplificador clase D?” debe contestarse
 sin llamar a Tavily. En una consulta actual, la respuesta debe traer
 `searched_web: true` y `sources` con títulos y enlaces HTTPS.
@@ -389,9 +406,11 @@ El firmware consulta además `GET /api/members`, `GET
 
 ## Endpoints de lectura de la PWA
 
-Todos son `GET`, aceptan el Bearer de dispositivo o una sesión móvil firmada, y
-responden con `cache-control: no-store`. Con token de dispositivo hay que enviar
-`speaker_id`; con sesión móvil el integrante queda fijado por la sesión.
+Todos son `GET` y responden con `cache-control: no-store`. Aceptan el Bearer de
+dispositivo o una sesión móvil firmada. La excepción genérica Basic se limita a
+`GET /api/reminders`; con Bearer de dispositivo hay que enviar `speaker_id` para
+los endpoints que requieren integrante y con sesión móvil queda fijado por la
+sesión.
 
 | Endpoint | Contenido |
 | --- | --- |
