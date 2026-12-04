@@ -5,6 +5,7 @@ export const GOOGLE_TASKS_TOOL_SLUGS = Object.freeze({
   LIST_TASKS: "GOOGLETASKS_LIST_TASKS",
   INSERT_TASK: "GOOGLETASKS_INSERT_TASK",
   PATCH_TASK: "GOOGLETASKS_PATCH_TASK",
+  DELETE_TASK: "GOOGLETASKS_DELETE_TASK",
 });
 
 const COMPOSIO_EXECUTE_BASE = "https://backend.composio.dev/api/v3.1/tools/execute";
@@ -292,11 +293,14 @@ export async function transitionGoogleTasks({
   supabase,
   taskIds,
   status,
+  allowedMemberIds = null,
   fetchImpl = fetch,
 }) {
-  const references = [...new Set(taskIds || [])]
+  const rawIds = [...new Set(taskIds || [])];
+  const references = rawIds
     .map(parseTaskReference)
-    .filter(Boolean);
+    .filter((reference) => reference && (!allowedMemberIds || allowedMemberIds.includes(reference.memberId)));
+  if (references.length !== rawIds.length) throw new GoogleTasksApiError("invalid_task");
   if (!references.length) return;
   const memberIds = [...new Set(references.map((reference) => reference.memberId))];
   const integrations = await getFamilyTaskIntegrations(supabase, memberIds);
@@ -317,6 +321,29 @@ export async function transitionGoogleTasks({
       fetchImpl,
     });
   }));
+}
+
+export async function deleteGoogleTask({
+  apiKey,
+  supabase,
+  taskId,
+  allowedMemberIds = [],
+  fetchImpl = fetch,
+}) {
+  const reference = parseTaskReference(taskId);
+  if (!reference || !allowedMemberIds.includes(reference.memberId)) {
+    throw new GoogleTasksApiError("invalid_task");
+  }
+  const integrations = await getFamilyTaskIntegrations(supabase, [reference.memberId]);
+  const integration = integrations.find((row) => row.family_member_id === reference.memberId);
+  if (!integration) throw new GoogleTasksApiError("google_tasks_member_not_connected");
+  await executeGoogleTasksTool({
+    apiKey,
+    integration,
+    slug: GOOGLE_TASKS_TOOL_SLUGS.DELETE_TASK,
+    arguments: { tasklist_id: reference.taskListId, task_id: reference.taskId },
+    fetchImpl,
+  });
 }
 
 export async function getBoardTasks({
