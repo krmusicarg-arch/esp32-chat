@@ -13,6 +13,7 @@ import { createFamilyMessagesApiHandler } from "./lib/family_messages_api.mjs";
 import entornoHandler from "./api/entorno.mjs";
 import telegramWebhookHandler from "./api/telegram/webhook.mjs";
 import { createTranscriptionHandler } from "./services/transcription.service.mjs";
+import { createTtsHandler } from "./lib/tts_controller.mjs";
 
 try {
   if (typeof process.loadEnvFile === "function") {
@@ -37,6 +38,7 @@ const mobileSessionHandler = createMobileSessionHandler({ config, supabase });
 const transcriptionHandler = createTranscriptionHandler({ config });
 const familyMessagesHandler = createFamilyMessagesApiHandler({ config, supabase });
 const weatherHandler = createWeatherHandler({ config });
+const ttsHandler = createTtsHandler({ config, redis: createUpstashStore(config) });
 const expensesHandler = createExpensesApi({ config, supabase });
 const readApiHandler = createReadApiHandler({
   config,
@@ -87,6 +89,10 @@ const server = createServer((req, res) => {
   }
   if (familyPath === "/weather") {
     weatherHandler(req, res);
+    return;
+  }
+  if (familyPath === "/tts") {
+    ttsHandler(req, res);
     return;
   }
   if (familyPath === "/entorno") {
