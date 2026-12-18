@@ -106,9 +106,10 @@ export function detectWeatherIntent(question, now = new Date()) {
   const weatherRequest = /\b(?:como (?:esta|estara|va a estar) (?:el |la )?(?:clima|tiempo|temperatura|lluvia)|que (?:clima|tiempo|temperatura|pronostico)|(?:va a (?:llover|nevar)|llovera|nevara)|(?:dame|decime|mostrame|consulta|consultar|saber|sabes|fijate|revisa)\b.*\b(?:clima|tiempo|pronostico|temperatura|lluvia)|como va a estar|donde hace mas calor)\b/.test(normalized);
   const shorthand = /^(?:[¿?¡!\s]*)(?:clima|pronostico|temperatura|tiempo|lluvia)(?:\s+(?:hoy|manana|ahora|en|para|esta|el|de)\b|[?.!]*$)/.test(normalized);
   const followUp = /^[¿?¡!\s]*y\s+en\b/.test(normalized);
+  const directQuestion = /[¿?]/.test(normalized) && /\b(?:llueve|nieva|hay (?:lluvia|tormenta|viento)|como viene (?:el clima|el tiempo))\b/.test(normalized);
   const comparison = /\b(?:comparame|compara|comparar)\b/.test(normalized) && /\b(?:clima|temperatura|pronostico|tiempo)\b/.test(normalized);
-  if (!weatherRequest && !shorthand && !followUp && !comparison) return null;
-  const weatherCue = /\b(clima|climatico|meteorolog|pronostico|temperatura|grados|llover|lluvia|llueve|llovizna|nevar|nieve|humedad|viento)\b/.test(normalized)
+  if (!weatherRequest && !shorthand && !followUp && !comparison && !directQuestion) return null;
+  const weatherCue = /\b(clima|climatico|meteorolog|pronostico|temperatura|grados|llover|lluvia|llueve|llovizna|nevar|nieva|nieve|tormenta|humedad|viento)\b/.test(normalized)
     || /\bcomo va a estar\b/.test(normalized)
     || /\bque tiempo\b/.test(normalized)
     || /\bcomo (?:esta|va a estar|estara)(?: el)? tiempo\b/.test(normalized)
