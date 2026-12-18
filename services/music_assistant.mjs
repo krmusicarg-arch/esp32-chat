@@ -308,12 +308,18 @@ export function detectMusicIntent(text) {
   }
 
   // 3. Recomendación musical
+  const genreRequest = norm.match(/\b(?:recomenda(?:me)?|sugeri(?:me)?)\s+(?:(?:algo de|un poco de)\s+)?(.+)$/);
+  if (genreRequest && KNOWN_GENRES.has(genreRequest[1].trim())) {
+    return { intent: MUSIC_INTENTS.MUSIC_RECOMMENDATION, provider: requestedProvider,
+      title: `Recomendación: ${genreRequest[1]}`, artist: "", query: genreRequest[1] };
+  }
   const recMatch = norm.match(
-    /\b(?:recomenda(?:me)?|sugeri(?:me)?|que\s+(?:musica|tema|cancion|banda|artista)\s+me\s+recomendas?)\s*(?:algo\s+de\s+|un\s+poco\s+de\s+)?(.*)/i
+    /\b(?:recomenda(?:me)?|sugeri(?:me)?)\s+(?:(?:una?|algun[oa]?|unas|unos|algo de|un poco de)\s+)?(?:musica|temas?|cancion(?:es)?|bandas?|artistas?|genero)\b\s*(.*)|\bque\s+(?:musica|tema|cancion|banda|artista)\s+me\s+recomendas?\b\s*(.*)/i
   );
   if (recMatch) {
-    const genre = recMatch[1]
-      ? recMatch[1].replace(/\b(?:para\s+escuchar|hoy|por\s+fa|por\s+favor|en\s+spotify|en\s+youtube(?:\s*music)?)\b/gi, "").trim()
+    const remainder = recMatch[1] || recMatch[2] || "";
+    const genre = remainder
+      ? remainder.replace(/\b(?:para\s+escuchar|hoy|por\s+fa|por\s+favor|en\s+spotify|en\s+youtube(?:\s*music)?)\b/gi, "").trim()
       : "";
     return {
       intent: MUSIC_INTENTS.MUSIC_RECOMMENDATION,
@@ -327,9 +333,13 @@ export function detectMusicIntent(text) {
   // 4. Búsqueda explícita o solicitud de reproducción / canción
   // ej: "Robert, reproducí Fortunate Son", "Poné música de Creedence", "Buscá Highway to Hell de AC/DC", "Quiero escuchar música de rock"
   if (
-    /\b(?:reprodu[cct][ií]|pon[eé]|bus[cct][aá]|escuchar|tocar|quiero\s+escuchar|tengo\s+ganas\s+de\s+escuchar)\b/i.test(norm)
+    /\b(?:reprodu[cct]i|pone|bus[cct]a|escuchar|tocar)\b/i.test(norm)
   ) {
     const details = parseSongDetails(text);
+    const musicCue = /\b(?:musica|cancion(?:es)?|temas?|banda|artista|spotify|youtube|disco|album)\b/.test(norm)
+      || Object.keys(POPULAR_TRACK_ARTISTS).some((track) => norm.includes(track))
+      || Object.values(POPULAR_TRACK_ARTISTS).some((artist) => norm.includes(normalizeMusicText(artist)));
+    if (!musicCue) return null;
 
     if (details.type === "discovery") {
       return {
@@ -437,6 +447,8 @@ export async function buildMusicResponse({ intentData, assistantAnswer = "", fet
   }
 
   const found = Boolean(enriched.found);
+  // Keep the conversational recommendation when no specific track was verified.
+  if (intent === MUSIC_INTENTS.MUSIC_RECOMMENDATION && !found && assistantAnswer.trim()) return null;
   const finalTitle = found ? enriched.title || title : "";
   const finalArtist = found ? enriched.artist || artist : "";
   const finalQuery = [finalTitle, finalArtist].filter(Boolean).join(" ") || query;
