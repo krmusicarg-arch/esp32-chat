@@ -7,8 +7,8 @@ const secret = "tts-test-secret-with-at-least-thirty-two-bytes";
 const speaker = "123e4567-e89b-42d3-a456-426614174000";
 const token = createMobileSessionToken(secret, speaker);
 const settings = {
-  enabled: true, voice: "es-AR-ElenaNeural", alternateVoice: "es-AR-TomasNeural",
-  rate: "+0%", volume: "+0%", timeout: 2500,
+  enabled: true, voice: "es-CO-GonzaloNeural", alternateVoice: "es-AR-TomasNeural",
+  language: "es-CO", rate: "-5%", pitch: "+0Hz", volume: "+0%", timeout: 2500,
 };
 
 function call(handler, body = { text: "Dale, nos vemos esta noche.", device: "windows" }) {
@@ -23,16 +23,22 @@ function call(handler, body = { text: "Dale, nos vemos esta noche.", device: "wi
 
 test("serves Edge MP3 with authentication and reports delivery details", async () => {
   const logs = [];
+  let synthesisArgs;
   const handler = createTtsHandler({
     config: { mobileSessionSecret: secret, mobileOrigins: [] },
     settings, redis: { allowDailyRequest: async () => true },
-    synthesizeImpl: async () => Buffer.from("fake-mp3"),
+    synthesizeImpl: async (...args) => { synthesisArgs = args; return Buffer.from("fake-mp3"); },
     log: (...entry) => logs.push(entry),
   });
   const result = await call(handler);
   assert.equal(result.status, 200);
   assert.equal(result.headers["content-type"], "audio/mpeg");
   assert.equal(result.data.toString(), "fake-mp3");
+  assert.equal(synthesisArgs[1], "es-CO-GonzaloNeural");
+  assert.equal(synthesisArgs[2].language, "es-CO");
+  assert.equal(synthesisArgs[2].rate, "-5%");
+  assert.equal(synthesisArgs[2].pitch, "+0Hz");
+  assert.equal(synthesisArgs[2].volume, "+0%");
   assert.match(logs[0][1], /EDGE_TTS/);
   assert.match(logs[0][1], /windows/);
 });
@@ -82,10 +88,11 @@ test("returns an error for browser fallback when both Edge voices fail", async (
 
 test("validates voice and timeout settings from environment", () => {
   assert.deepEqual(edgeTtsConfig({
-    EDGE_TTS_VOICE: "es-AR-TomasNeural", EDGE_TTS_ALTERNATE_VOICE: "invalid",
-    EDGE_TTS_TIMEOUT_MS: "7000", EDGE_TTS_RATE: "+5%", TTS_ENABLED: "false",
+    EDGE_TTS_VOICE: "es-CO-GonzaloNeural", EDGE_TTS_ALTERNATE_VOICE: "invalid",
+    EDGE_TTS_TIMEOUT_MS: "7000", EDGE_TTS_RATE: "-5%", EDGE_TTS_PITCH: "+0Hz",
+    TTS_ENABLED: "false",
   }), {
-    enabled: false, voice: "es-AR-TomasNeural", alternateVoice: "es-AR-TomasNeural",
-    rate: "+5%", volume: "+0%", timeout: 7000,
+    enabled: false, voice: "es-CO-GonzaloNeural", alternateVoice: "es-AR-TomasNeural",
+    rate: "-5%", pitch: "+0Hz", volume: "+0%", language: "es-CO", timeout: 7000,
   });
 });
