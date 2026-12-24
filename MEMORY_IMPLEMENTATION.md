@@ -27,9 +27,9 @@ existente para guardar versiones.
 ## Límites
 
 La clasificación depende de la extracción del modelo y requiere revisión cuando
-la atribución es ambigua. La búsqueda semántica con embeddings, los resúmenes
-incrementales y la reconciliación automática del historial anterior siguen
-pendientes. No se ejecutó esta migración sobre una instancia remota.
+la atribución es ambigua. Los recuerdos sin evidencia suficiente se mantienen
+sin clasificar. La reconciliación de contradicciones depende del modelo y de las
+validaciones de la memoria temporal.
 
 ## Memoria semántica y resúmenes
 
@@ -65,3 +65,20 @@ node --env-file=.env tools/memory_backfill.mjs index
 contenido coincide. `index` genera embeddings para recuerdos activos clasificados.
 Ambos comandos requieren conexión a Supabase. La generación utiliza Gemini.
 Los recuerdos sin origen comprobable requieren revisión manual.
+
+## Relaciones familiares y memoria temporal
+
+Aplicar `database/migrations/20261219_family_temporal_memory.sql` después de las
+migraciones anteriores y antes de desplegar esta versión.
+
+Los vínculos explícitos se guardan en `knowledge_relations` con su mensaje de
+origen. Las consultas de parentesco recuperan los recuerdos de los integrantes
+relacionados. Las relaciones terminadas se conservan con su historial.
+
+Las correcciones conservan la versión anterior. Los cambios reales cierran la
+vigencia del dato anterior y crean un sucesor. Los datos finalizados dejan de
+aparecer en respuestas actuales y pueden recuperarse en preguntas históricas.
+
+La migración requiere las funciones de las migraciones anteriores. La validación
+SQL en una base real sigue pendiente hasta aplicarla. La selección y extracción
+dependen de la interpretación del modelo cuando el mensaje es ambiguo.

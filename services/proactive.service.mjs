@@ -88,6 +88,7 @@ export function buildFamilyContext({
   const memoryContext = memories.map((item) => ({
     category: item.category,
     scope: item.memory_scope,
+    validFrom: item.valid_from, validUntil: item.valid_until,
     subject_member_id: item.subject_member_id,
     subject_name: item.subject_member_id
       ? memberNames.get(item.subject_member_id) || "integrante no identificado"
@@ -101,7 +102,7 @@ export function buildFamilyContext({
     `Estás hablando con ${memberName} (integrante ${member.id}).`,
     `Zona horaria familiar: ${settings.timezone}.`,
     ...(memoryContext.length ? [`Memorias relevantes según su alcance: ${conciseList(memoryContext, (item) => (
-      `${item.scope || "sin clasificar"}: ${item.category}${item.subject_name ? `, referido a ${item.subject_name}` : ""}, compartido por ${item.provided_by_name}: ${item.content}`
+      `${item.scope || "sin clasificar"}: ${item.category}${item.subject_name ? `, referido a ${item.subject_name}` : ""}, compartido por ${item.provided_by_name}${item.validFrom ? `, vigente desde ${item.validFrom}` : ""}${item.validUntil ? `, hasta ${item.validUntil}` : ""}: ${item.content}`
     ))}.`] : []),
     ...(usePreferenceContext && preferences.length ? [`Preferencias de quien habla: ${conciseList(preferences, (item) => (
       `${item.category}: ${JSON.stringify(item.value)}`

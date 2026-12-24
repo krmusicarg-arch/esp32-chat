@@ -217,6 +217,11 @@ class MemorySupabase {
       }
       return true;
     }
+    if (name === "save_temporal_family_memory" && args.p_memory_id) {
+      const row = this.tables.memories.find(m => m.id === args.p_memory_id);
+      if (row) Object.assign(row, { content: args.p_content });
+      return args.p_memory_id;
+    }
     if (name === "save_scoped_family_memory") {
       const memory = {
         id: args.p_memory_id || randomUUID(),
@@ -526,7 +531,7 @@ test("a clear correction updates the matching memory instead of adding a new fac
     },
   }, res);
 
-  const savedMemory = supabase.rpcCalls.find((call) => call.name === "save_scoped_family_memory");
+  const savedMemory = supabase.rpcCalls.find((call) => call.name === "save_temporal_family_memory");
   assert.equal(res.statusCode, 200);
   assert.equal(savedMemory.args.p_memory_id, memoryId);
   assert.equal(savedMemory.args.p_content, "A Sofía le gusta escuchar rock.");

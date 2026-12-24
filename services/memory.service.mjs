@@ -24,10 +24,11 @@ function terms(value) {
     .match(/[\p{L}\p{N}]{3,}/gu)
     ?.filter((term) => !STOP_WORDS.has(term)) || []);
   const topics = [
-    ["musica","musical","cancion","canciones","rock","jazz","instrumento","guitarra"],
+    ["musica","musical","cancion","canciones","rock","jazz","instrumento","guitarra","bajo","bateria","banda","ensayo","metal"],
     ["comida","comer","alimentos","alimentacion","cocinar","cocina"],
     ["cumple","cumpleanos","cumpleanios","nacimiento"],
     ["pelicula","peliculas","cine","serie","series"],
+    ["estudia","estudian","estudio","estudios","estudiar","carrera","universidad","facultad","sistemas"],
   ];
   for (const [index, words] of topics.entries()) {
     if (words.some(word => result.has(word))) result.add("topic_" + index);
@@ -42,7 +43,7 @@ function normalized(value) {
 }
 
 export async function getMemories(supabase, {
-  question, history = [], memberId, members = [], candidateMode = false, semanticOptions = null, limit = 30, now = new Date(),
+  question, history = [], memberId, members = [], relatedMemberIds = [], candidateMode = false, semanticOptions = null, limit = 30, now = new Date(),
 }) {
   if (!memberId) return [];
   const followUp = /^(?:[¿?]\s*)?(?:y\b|[eé]l\b|ella\b|eso\b|ese\b|esa\b|lo\b|la\b|los\b|las\b|cu[aá]l\b|qui[eé]n\b|d[oó]nde\b|cu[aá]ndo\b|cu[aá]nto\b)/i
@@ -53,13 +54,14 @@ export async function getMemories(supabase, {
     const name = normalized(m.name).trim();
     return name && (" " + text.replace(/[^a-z0-9]+/g, " ") + " ").includes(" " + name + " ");
   }).map(m => m.id);
-  const subjects = [...new Set([memberId, ...mentioned])];
+  const subjects = [...new Set([memberId, ...mentioned, ...relatedMemberIds.filter(id => members.some(m => m.id === id))])];
+  const historical = !candidateMode && /\b(?:antes|anteriormente|solia|solia|historia|historico|historica|cambio|cambios|en el pasado)\b/.test(normalized(question));
   const semantic = Boolean(semanticOptions?.apiKey && !candidateMode);
   const select = "id,subject_member_id,subject_external_name,memory_scope,category,content,importance,confidence,source_message_id,valid_from,valid_until,metadata"
     + (semantic ? ",semantic_embedding,embedding_model,embedding_content" : "");
   const base = () => new URLSearchParams({
     select, active: "eq.true",
-    or: "(valid_until.is.null,valid_until.gt." + now.toISOString() + ")",
+    ...(!historical ? { or: "(valid_until.is.null,valid_until.gt." + now.toISOString() + ")" } : {}),
     order: "importance.desc,confidence.desc,valid_from.desc", limit: String(semantic ? Math.max(limit, 200) : limit),
   });
   const family = base();
@@ -85,7 +87,7 @@ export async function getMemories(supabase, {
   const rows = [...unique.values()].filter(row =>
     (row.memory_scope === "FAMILY" || (row.memory_scope === "PERSONAL" && (subjects.includes(row.subject_member_id) || (!row.subject_member_id && externalMentioned(row)))))
     && row.active !== false && Number(row.confidence ?? 0) >= MIN_MEMORY_CONFIDENCE
-    && (!row.valid_until || new Date(row.valid_until) > now)
+    && (historical || !row.valid_until || new Date(row.valid_until) > now)
     && (!row.valid_from || new Date(row.valid_from) <= now)
   );
   if (candidateMode) return rows.slice(0, limit);
@@ -148,8 +150,10 @@ export async function saveMemories(supabase, {
   embeddingOptions = null,
 }) {
   for (const memory of memories) {
-    const id = await supabase.rpc("save_scoped_family_memory", {
+    const temporal = Boolean((memory.memoryId && ["CORRECTION","CHANGE","END"].includes(memory.changeKind)) || (!memory.memoryId && memory.effectiveAt));
+    const id = await supabase.rpc(temporal ? "save_temporal_family_memory" : "save_scoped_family_memory", {
       p_memory_id: memory.memoryId || null,
+      ...(temporal ? { p_change_kind: memory.changeKind, p_effective_at: memory.effectiveAt || null } : {}),
       p_memory_scope: memory.scope,
       p_subject_external_name: memory.subjectExternalName || null,
       p_subject_member_id: memory.subjectMemberId || null,
@@ -161,7 +165,7 @@ export async function saveMemories(supabase, {
       p_changed_by: memberId,
       p_reason: memory.reason || "Dato nuevo compartido en conversación",
     });
-    if (typeof id === "string" && embeddingOptions?.apiKey) {
+    if (typeof id === "string" && memory.changeKind !== "END" && embeddingOptions?.apiKey) {
       try { await indexMemory(supabase, { id, content: memory.content }, embeddingOptions); }
       catch { console.warn("[Memory] embedding could not be stored"); }
     }
