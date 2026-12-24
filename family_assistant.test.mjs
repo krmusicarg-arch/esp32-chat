@@ -217,10 +217,12 @@ class MemorySupabase {
       }
       return true;
     }
-    if (name === "save_family_memory") {
+    if (name === "save_scoped_family_memory") {
       const memory = {
         id: args.p_memory_id || randomUUID(),
         subject_member_id: args.p_subject_member_id,
+        memory_scope: args.p_memory_scope,
+        subject_external_name: args.p_subject_external_name,
         category: args.p_category,
         content: args.p_content,
         importance: args.p_importance,
@@ -305,6 +307,7 @@ class MemorySupabase {
 function createFetch(update = {}, { onExtraction } = {}) {
   const calls = { gemini: [], extraction: [] };
   const familyUpdate = {
+    calendarEvents: [],
     memories: [{
       memoryId: null,
       subjectMemberId: MEMBER_IDS[1],
@@ -349,6 +352,9 @@ function createFetch(update = {}, { onExtraction } = {}) {
     clarificationQuestion: "",
     ...update,
   };
+  familyUpdate.memories = familyUpdate.memories.map(m => ({ scope: m.subjectMemberId ? "PERSONAL" : "FAMILY", subjectExternalName: null, ...m }));
+  familyUpdate.preferences = familyUpdate.preferences.map(p => ({ subjectMemberId: MEMBER_IDS[0], ...p }));
+  familyUpdate.emotionalContext = familyUpdate.emotionalContext.map(p => ({ subjectMemberId: MEMBER_IDS[0], ...p }));
   const fetchImpl = async (url, options) => {
     assert.match(String(url), /generativelanguage\.googleapis\.com/);
     const body = JSON.parse(options.body);
@@ -443,6 +449,7 @@ test("a family member can retrieve a relevant memory whose subject is another me
   supabase.tables.memories.push({
     id: randomUUID(),
     subject_member_id: MEMBER_IDS[2],
+    memory_scope: "PERSONAL",
     category: "LIKES",
     content: "A Sofía le gusta escuchar rock.",
     importance: 4,
@@ -471,7 +478,7 @@ test("a family member can retrieve a relevant memory whose subject is another me
 
   assert.equal(res.statusCode, 200);
   assert.match(calls.gemini[0].systemInstruction.parts[0].text, /A Sofía le gusta escuchar rock/);
-  assert.match(calls.gemini[0].systemInstruction.parts[0].text, /visibles para todos los integrantes/);
+  assert.match(calls.gemini[0].systemInstruction.parts[0].text, /Memorias relevantes según su alcance/);
 });
 
 test("a clear correction updates the matching memory instead of adding a new fact", async () => {
@@ -480,6 +487,7 @@ test("a clear correction updates the matching memory instead of adding a new fac
   supabase.tables.memories.push({
     id: memoryId,
     subject_member_id: MEMBER_IDS[2],
+    memory_scope: "PERSONAL",
     category: "LIKES",
     content: "A Sofía le gusta escuchar pop.",
     importance: 4,
@@ -518,7 +526,7 @@ test("a clear correction updates the matching memory instead of adding a new fac
     },
   }, res);
 
-  const savedMemory = supabase.rpcCalls.find((call) => call.name === "save_family_memory");
+  const savedMemory = supabase.rpcCalls.find((call) => call.name === "save_scoped_family_memory");
   assert.equal(res.statusCode, 200);
   assert.equal(savedMemory.args.p_memory_id, memoryId);
   assert.equal(savedMemory.args.p_content, "A Sofía le gusta escuchar rock.");
@@ -529,6 +537,7 @@ test("exact duplicate memories are not saved again", async () => {
   supabase.tables.memories.push({
     id: randomUUID(),
     subject_member_id: MEMBER_IDS[2],
+    memory_scope: "PERSONAL",
     category: "LIKES",
     content: "A Sofía le gusta escuchar rock.",
     importance: 4,
@@ -559,7 +568,7 @@ test("exact duplicate memories are not saved again", async () => {
   }, res);
 
   assert.equal(res.statusCode, 200);
-  assert.equal(supabase.rpcCalls.filter((call) => call.name === "save_family_memory").length, 0);
+  assert.equal(supabase.rpcCalls.filter((call) => call.name === "save_scoped_family_memory").length, 0);
 });
 
 test("casual reports do not create tasks or reminders", async () => {

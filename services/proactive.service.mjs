@@ -13,7 +13,7 @@ function hasPlanningCue(value) {
 }
 
 function hasPreferenceCue(value) {
-  return /\b(?:gusta|gustan|gustos|prefiero|preferis|preferencia|favorit[oa]s?|interesa|intereses)\b/
+  return /\b(?:gusta|gustan|gustos|prefiero|preferis|preferencia|favorit[oa]s?|interesa|intereses|recomenda(?:me)?|recomendar|musica|canciones|peliculas|comida|regalo)\b/
     .test(normalizeQuestion(value));
 }
 
@@ -87,6 +87,7 @@ export function buildFamilyContext({
     || (followUp && hasEmotionalCue(previousContext));
   const memoryContext = memories.map((item) => ({
     category: item.category,
+    scope: item.memory_scope,
     subject_member_id: item.subject_member_id,
     subject_name: item.subject_member_id
       ? memberNames.get(item.subject_member_id) || "integrante no identificado"
@@ -99,8 +100,8 @@ export function buildFamilyContext({
   return [
     `Estás hablando con ${memberName} (integrante ${member.id}).`,
     `Zona horaria familiar: ${settings.timezone}.`,
-    ...(memoryContext.length ? [`Memorias relevantes (visibles para todos los integrantes): ${conciseList(memoryContext, (item) => (
-      `${item.category}${item.subject_name ? `, referido a ${item.subject_name}` : ""}, compartido por ${item.provided_by_name}: ${item.content}`
+    ...(memoryContext.length ? [`Memorias relevantes según su alcance: ${conciseList(memoryContext, (item) => (
+      `${item.scope || "sin clasificar"}: ${item.category}${item.subject_name ? `, referido a ${item.subject_name}` : ""}, compartido por ${item.provided_by_name}: ${item.content}`
     ))}.`] : []),
     ...(usePreferenceContext && preferences.length ? [`Preferencias de quien habla: ${conciseList(preferences, (item) => (
       `${item.category}: ${JSON.stringify(item.value)}`

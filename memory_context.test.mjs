@@ -11,6 +11,7 @@ function memory(id, content, overrides = {}) {
   return {
     id,
     subject_member_id: MEMBER_B,
+    memory_scope: "FAMILY",
     category: "IMPORTANT_EVENTS",
     content,
     importance: 4,
@@ -34,6 +35,7 @@ class MemoryStore {
     for (const [key, filter] of query) {
       if (key === "select" || key === "order" || key === "or" || key === "limit") continue;
       if (filter.startsWith("eq.")) rows = rows.filter((row) => String(row[key]) === filter.slice(3));
+      if (filter.startsWith("in.(")) rows = rows.filter(row => filter.slice(4,-1).split(",").includes(String(row[key])));
       if (filter.startsWith("ilike.")) {
         const pattern = filter.slice(6).replaceAll("*", "").toLocaleLowerCase("es-AR");
         rows = rows.filter((row) => String(row[key]).toLocaleLowerCase("es-AR").includes(pattern));
@@ -60,13 +62,14 @@ test("birthday questions return active birthdays for all family members", async 
   ]);
 
   const birthdays = await getMemories(store, {
+    memberId: MEMBER_A, members: [],
     question: "¿Cuándo cumplen los integrantes de la familia?",
     now: NOW,
   });
 
   assert.deepEqual(birthdays.map(({ id }) => id), ["birthday-a", "birthday-b"]);
-  assert.equal(store.queries.length, 2);
-  assert.equal(store.queries[1].get("content"), "ilike.*cumple*");
+  assert.equal(store.queries.length, 3);
+  assert.equal(store.queries[1].get("memory_scope"), "eq.PERSONAL");
   assert.equal(store.queries[1].get("or"), `(valid_until.is.null,valid_until.gt.${NOW.toISOString()})`);
 });
 
@@ -80,6 +83,7 @@ test("memory retrieval uses exact-term relevance and recent follow-up context", 
     }),
   ]);
   const result = await getMemories(store, {
+    memberId: MEMBER_A, members: [{ id: MEMBER_B, name: "Karina" }],
     question: "¿Y qué estilo?",
     history: [{ question: "¿Qué música escucha Karina?", answer: "Le gusta el rock." }],
     now: NOW,
@@ -101,6 +105,7 @@ test("expired and low-confidence memories are excluded", async () => {
     }),
   ]);
   const result = await getMemories(store, {
+    memberId: MEMBER_A, members: [{ id: MEMBER_B, name: "Karina" }],
     question: "¿Qué música le gusta a Karina?",
     now: NOW,
   });
@@ -144,4 +149,21 @@ test("a planning follow-up includes the previous relevant tasks and reminders", 
   assert.match(context, /Llamar al dentista/);
   assert.match(context, /Llevar paraguas/);
   assert.match(context, /Comprar semillas/);
+});
+
+test("personal memories are selected for the speaker or an explicitly named person", async () => {
+  const store = new MemoryStore([
+    memory("own", "Ana escucha jazz.", { memory_scope: "PERSONAL", subject_member_id: MEMBER_A }),
+    memory("other", "Karina escucha rock.", { memory_scope: "PERSONAL" }),
+    memory("shared", "La familia escucha música los domingos.", { memory_scope: "FAMILY" }),
+    memory("unknown", "Karina escucha jazz.", { memory_scope: null }),
+  ]);
+  const members = [{ id: MEMBER_A, name: "Ana" }, { id: MEMBER_B, name: "Karina" }];
+  const own = await getMemories(store, { memberId: MEMBER_A, members, question: "¿Qué música me gusta?", now: NOW });
+  assert.ok(own.some(m => m.id === "own"));
+  assert.ok(own.some(m => m.id === "shared"));
+  assert.ok(!own.some(m => ["other", "unknown"].includes(m.id)));
+  const named = await getMemories(store, { memberId: MEMBER_A, members, question: "¿Qué música escucha Karina?", now: NOW });
+  assert.ok(named.some(m => m.id === "other"));
+  assert.ok(!named.some(m => m.id === "unknown"));
 });

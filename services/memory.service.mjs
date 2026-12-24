@@ -15,80 +15,86 @@ const STOP_WORDS = new Set([
   "por", "que", "se", "su", "un", "una", "y",
 ]);
 const MIN_MEMORY_CONFIDENCE = 0.65;
-const MIN_MEMORY_RELEVANCE = 12;
+const MIN_MEMORY_RELEVANCE = 8;
 
 function terms(value) {
-  return new Set(String(value).toLocaleLowerCase("es-AR")
+  const result = new Set(String(value).toLocaleLowerCase("es-AR")
     .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
     .match(/[\p{L}\p{N}]{3,}/gu)
     ?.filter((term) => !STOP_WORDS.has(term)) || []);
+  const topics = [
+    ["musica","musical","cancion","canciones","rock","jazz","instrumento","guitarra"],
+    ["comida","comer","alimentos","alimentacion","cocinar","cocina"],
+    ["cumple","cumpleanos","cumpleanios","nacimiento"],
+    ["pelicula","peliculas","cine","serie","series"],
+  ];
+  for (const [index, words] of topics.entries()) {
+    if (words.some(word => result.has(word))) result.add("topic_" + index);
+  }
+  return result;
+}
+
+
+function normalized(value) {
+  return String(value || "").toLocaleLowerCase("es-AR")
+    .normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 }
 
 export async function getMemories(supabase, {
-  question,
-  history = [],
-  limit = 30,
-  now = new Date(),
+  question, history = [], memberId, members = [], candidateMode = false, limit = 30, now = new Date(),
 }) {
-  const select = "id,subject_member_id,category,content,importance,confidence,source_message_id,valid_from,valid_until,metadata";
+  if (!memberId) return [];
   const followUp = /^(?:[¿?]\s*)?(?:y\b|[eé]l\b|ella\b|eso\b|ese\b|esa\b|lo\b|la\b|los\b|las\b|cu[aá]l\b|qui[eé]n\b|d[oó]nde\b|cu[aá]ndo\b|cu[aá]nto\b)/i
     .test(String(question || "").trim());
-  const previousContext = followUp
-    ? history.slice(-2).map((turn) => `${turn.question} ${turn.answer}`).join(" ")
-    : "";
-  const relevanceText = `${question || ""} ${previousContext}`;
-  const normalizedRelevance = relevanceText.toLocaleLowerCase("es-AR")
-    .normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-  const asksAboutBirthdays = /\bcumple(?:n|anos)?\b/.test(normalizedRelevance);
-  const asksForMemory = /\b(?:recorda|recordas|recuerdo|recuerdos|sabes|gustos|datos de mi|que sabes de|que recordas)\b/.test(normalizedRelevance);
-  const notExpiredFilter = `(valid_until.is.null,valid_until.gt.${now.toISOString()})`;
-  const query = new URLSearchParams({
-    select,
-    active: "eq.true",
-    or: notExpiredFilter,
-    order: "importance.desc,confidence.desc,valid_from.desc",
-    limit: String(limit),
+  const previous = followUp ? history.slice(-2).map(t => t.question + " " + t.answer).join(" ") : "";
+  const text = normalized(question + " " + previous);
+  const mentioned = members.filter(m => {
+    const name = normalized(m.name).trim();
+    return name && (" " + text.replace(/[^a-z0-9]+/g, " ") + " ").includes(" " + name + " ");
+  }).map(m => m.id);
+  const subjects = [...new Set([memberId, ...mentioned])];
+  const select = "id,subject_member_id,subject_external_name,memory_scope,category,content,importance,confidence,source_message_id,valid_from,valid_until,metadata";
+  const base = () => new URLSearchParams({
+    select, active: "eq.true",
+    or: "(valid_until.is.null,valid_until.gt." + now.toISOString() + ")",
+    order: "importance.desc,confidence.desc,valid_from.desc", limit: String(limit),
   });
-  const [rows, birthdayRows] = await Promise.all([
-    supabase.select("memories", query),
-    asksAboutBirthdays
-      ? supabase.select("memories", new URLSearchParams({
-        select,
-        active: "eq.true",
-        or: notExpiredFilter,
-        category: "in.(IMPORTANT_EVENTS,FAMILY)",
-        content: "ilike.*cumple*",
-        order: "valid_from.desc",
-        limit: "1000",
-      }))
-      : Promise.resolve([]),
+  const family = base();
+  family.set("memory_scope", "eq.FAMILY");
+  const personal = base();
+  personal.set("memory_scope", "eq.PERSONAL");
+  personal.set("subject_member_id", "in.(" + subjects.join(",") + ")");
+  const external = base();
+  external.set("memory_scope", "eq.PERSONAL");
+  external.set("subject_external_name", "not.is.null");
+  const [familyRows, personalRows, externalRows] = await Promise.all([
+    supabase.select("memories", family), supabase.select("memories", personal), supabase.select("memories", external),
   ]);
-  const uniqueRows = new Map([...rows, ...birthdayRows].map((row) => [row.id, row]));
-  const queryTerms = terms(relevanceText);
-  const nowTime = now.getTime();
-  const scoredRows = [...uniqueRows.values()].filter((row) => (
-    row.active !== false
-    && Number(row.confidence ?? 1) >= MIN_MEMORY_CONFIDENCE
-    && (!row.valid_until || new Date(row.valid_until).getTime() > nowTime)
-  )).map((row) => {
+  const queryTerms = terms(question + " " + previous);
+  for (const member of members) for (const word of terms(member.name)) queryTerms.delete(word);
+  const birthday = /\bcumple(?:n|anos)?\b/.test(text);
+  const recall = /\b(?:recorda|recordas|recuerdo|recuerdos|sabes|gustos|datos de mi|que sabes de|que recordas)\b/.test(text);
+  const externalMentioned = row => {
+    const name = normalized(row.subject_external_name).trim();
+    return Boolean(name && (" " + text.replace(/[^a-z0-9]+/g, " ") + " ").includes(" " + name + " "));
+  };
+  const unique = new Map([...familyRows, ...personalRows, ...externalRows].map(row => [row.id, row]));
+  const rows = [...unique.values()].filter(row =>
+    (row.memory_scope === "FAMILY" || (row.memory_scope === "PERSONAL" && (subjects.includes(row.subject_member_id) || (!row.subject_member_id && externalMentioned(row)))))
+    && row.active !== false && Number(row.confidence ?? 0) >= MIN_MEMORY_CONFIDENCE
+    && (!row.valid_until || new Date(row.valid_until) > now)
+    && (!row.valid_from || new Date(row.valid_from) <= now)
+  );
+  if (candidateMode) return rows.slice(0, limit);
+  return rows.map(row => {
     const contentTerms = terms(row.content);
-    const overlap = [...queryTerms].filter((term) => contentTerms.has(term)).length;
-    const score = overlap * 4 + Number(row.importance || 3)
-      + Number(row.confidence || 0) * 2;
-    return { ...row, relevance: score, overlap };
-  }).sort((a, b) => b.relevance - a.relevance);
-  if (!asksAboutBirthdays) {
-    return scoredRows.filter((row) => asksForMemory
-      ? row.relevance >= MIN_MEMORY_CONFIDENCE * 10
-      : row.overlap > 0 && row.relevance >= MIN_MEMORY_RELEVANCE)
-      .slice(0, Math.min(8, limit));
-  }
-
-  const birthdays = scoredRows.filter((row) => (
-    /\bcumple(?:n|anos)?\b/.test(String(row.content || "").toLocaleLowerCase("es-AR")
-      .normalize("NFD").replace(/[\u0300-\u036f]/g, ""))
-  ));
-  return birthdays;
+    const overlap = [...queryTerms].filter(t => contentTerms.has(t)).length;
+    const score = overlap * 4 + Number(row.importance || 3) + Number(row.confidence || 0) * 2;
+    return { ...row, overlap, relevance: score };
+  }).filter(row => birthday
+    ? /\bcumple(?:n|anos)?\b/.test(normalized(row.content))
+    : recall ? row.relevance >= 6.5 : row.overlap > 0 && row.relevance >= MIN_MEMORY_RELEVANCE)
+    .sort((a,b) => b.relevance - a.relevance).slice(0, Math.min(8, limit));
 }
 
 export async function getBirthdays(supabase, { limit = 20 } = {}) {
@@ -131,8 +137,10 @@ export async function saveMemories(supabase, {
   memories,
 }) {
   for (const memory of memories) {
-    await supabase.rpc("save_family_memory", {
+    await supabase.rpc("save_scoped_family_memory", {
       p_memory_id: memory.memoryId || null,
+      p_memory_scope: memory.scope,
+      p_subject_external_name: memory.subjectExternalName || null,
       p_subject_member_id: memory.subjectMemberId || null,
       p_category: memory.category,
       p_content: memory.content,
