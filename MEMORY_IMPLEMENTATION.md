@@ -30,3 +30,38 @@ La clasificación depende de la extracción del modelo y requiere revisión cuan
 la atribución es ambigua. La búsqueda semántica con embeddings, los resúmenes
 incrementales y la reconciliación automática del historial anterior siguen
 pendientes. No se ejecutó esta migración sobre una instancia remota.
+
+## Memoria semántica y resúmenes
+
+Aplicar `database/migrations/20261218_semantic_memory.sql` después de la migración
+de alcance y antes del backend actualizado. Los resúmenes incrementales se guardan
+en metadata de la conversación y se incorporan junto a los ocho turnos recientes.
+
+Para activar embeddings en Vercel configurar `MEMORY_SEMANTIC_ENABLED=true` y
+disponer de `GEMINI_API_KEY`. Se usa `gemini-embedding-001`, 768 dimensiones,
+con similitud coseno. Si Gemini falla, se conserva la búsqueda textual.
+Las consultas y los recuerdos indexados se envían a Gemini y consumen cuota.
+
+## Revisión de recuerdos antiguos
+
+Desde la carpeta del backend, con las variables del proyecto en `.env` y las
+migraciones aplicadas, ejecutar
+
+```powershell
+node --env-file=.env tools/memory_backfill.mjs plan memory-review.json
+```
+
+El archivo contiene datos familiares y propuestas. Revisar cada propuesta contra
+el mensaje de origen. Corregir `proposal` cuando corresponda y cambiar
+`approved` a `true` solo para las entradas verificadas. Las ambiguas quedan
+pendientes. Guardar el archivo localmente.
+
+```powershell
+node --env-file=.env tools/memory_backfill.mjs apply memory-review.json
+node --env-file=.env tools/memory_backfill.mjs index
+```
+
+`apply` actualiza únicamente entradas aprobadas que siguen sin alcance y cuyo
+contenido coincide. `index` genera embeddings para recuerdos activos clasificados.
+Ambos comandos requieren conexión a Supabase. La generación utiliza Gemini.
+Los recuerdos sin origen comprobable requieren revisión manual.
