@@ -241,7 +241,7 @@ export function createWeatherAssistant({
   fetchImpl = fetch,
   clock = () => new Date(),
   weatherService = createWeatherService({ fetchImpl, clock: () => clock().getTime() }),
-  defaultLocation = "Buenos Aires, Argentina",
+  defaultLocation = "Saldán, Córdoba, Argentina",
   geonamesUsername = "",
   geonamesApiUrl = "",
 } = {}) {
