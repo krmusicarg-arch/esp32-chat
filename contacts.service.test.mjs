@@ -1,0 +1,128 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  answerContacts,
+  contactsSearchQuery,
+  formatContacts,
+  isContactsRequest,
+  searchGoogleContacts,
+} from "./services/contacts.service.mjs";
+
+test("detects Google Contacts requests only when contacts are mentioned explicitly", () => {
+  assert.equal(isContactsRequest("Buscame en contactos el teléfono de Juan"), true);
+  assert.equal(isContactsRequest("¿Cuál es el mail del pediatra en mis contactos?"), true);
+  assert.equal(isContactsRequest("Mostrame mis contactos"), true);
+  assert.equal(isContactsRequest("Buscá en Google Contacts a Gómez"), true);
+  assert.equal(isContactsRequest("Teléfono de Karina en contactos"), true);
+  assert.equal(isContactsRequest("Buscame la factura de EPEC en Drive"), false);
+  assert.equal(isContactsRequest("¿Cuál es el mail de Juan en Gmail?"), false);
+  assert.equal(isContactsRequest("Mandale un mensaje a Karina"), false);
+  assert.equal(isContactsRequest("Hoy agregué un contacto nuevo"), false);
+  assert.equal(isContactsRequest("Qué lindo día hoy"), false);
+});
+
+test("extracts bounded search terms without generic contact filler words", () => {
+  assert.equal(contactsSearchQuery("Buscame en contactos el teléfono de Juan Pérez"), "juan pérez");
+  assert.equal(contactsSearchQuery("Mostrame mis contactos"), "");
+  assert.equal(contactsSearchQuery("¿Cuál es el mail del pediatra en Google Contacts?"), "pediatra");
+});
+
+test("uses GOOGLECONTACTS_SEARCH_CONTACTS when query terms are present", async () => {
+  const integration = { connected_account_id: "ca_test", composio_user_id: "member-test" };
+  const supabase = {
+    select: async (table, query) => {
+      assert.equal(table, "family_member_integrations");
+      assert.equal(query.get("family_member_id"), "eq.member-test");
+      assert.equal(query.get("provider"), "eq.google_contacts");
+      assert.equal(query.get("active"), "eq.true");
+      return [integration];
+    },
+  };
+  const answer = await answerContacts({
+    supabase,
+    memberId: "member-test",
+    apiKey: "test",
+    question: "Buscame en contactos el teléfono del pediatra",
+    fetchImpl: async (url, options) => {
+      assert.match(url, /GOOGLECONTACTS_SEARCH_CONTACTS$/);
+      const body = JSON.parse(options.body);
+      assert.equal(body.connected_account_id, "ca_test");
+      assert.equal(body.user_id, "member-test");
+      assert.equal(body.arguments.query, "pediatra");
+      assert.equal(body.arguments.read_mask, "names,phoneNumbers,emailAddresses,organizations,birthdays");
+      return {
+        ok: true,
+        json: async () => ({
+          successful: true,
+          data: {
+            response_data: {
+              results: [
+                {
+                  person: {
+                    names: [{ displayName: "Dr. Juan Gómez" }],
+                    organizations: [{ name: "Clínica del Niño" }],
+                    phoneNumbers: [{ value: "+54 351 555-0101" }, { value: "+54 351 555-0101" }],
+                    emailAddresses: [{ value: "pediatra@example.com" }],
+                    birthdays: [{ date: { day: 14, month: 5 } }],
+                  },
+                },
+              ],
+            },
+          },
+        }),
+      };
+    },
+  });
+  assert.match(answer, /Dr\. Juan Gómez/);
+  assert.match(answer, /Clínica del Niño/);
+  assert.match(answer, /Tel: \+54 351 555-0101/);
+  assert.equal((answer.match(/\+54 351 555-0101/g) || []).length, 1);
+  assert.match(answer, /Email: pediatra@example\.com/);
+  assert.match(answer, /Cumple: 14\/05/);
+});
+
+test("uses GOOGLECONTACTS_LIST_CONNECTIONS when listing contacts without a filter", async () => {
+  const answer = await answerContacts({
+    supabase: { select: async () => [{ connected_account_id: "ca_test", composio_user_id: "member-test" }] },
+    memberId: "member-test",
+    apiKey: "test",
+    question: "Mostrame mis contactos",
+    fetchImpl: async (url, options) => {
+      assert.match(url, /GOOGLECONTACTS_LIST_CONNECTIONS$/);
+      const body = JSON.parse(options.body);
+      assert.equal(body.arguments.person_fields, "names,phoneNumbers,emailAddresses,organizations,birthdays");
+      return {
+        ok: true,
+        json: async () => ({
+          successful: true,
+          data: {
+            connections: [
+              { names: [{ displayName: "Ana Ruiz" }], phoneNumbers: [{ value: "351-400-1234" }] },
+            ],
+          },
+        }),
+      };
+    },
+  });
+  assert.match(answer, /Ana Ruiz/);
+  assert.match(answer, /351-400-1234/);
+});
+
+test("handles missing connection, empty results and API errors cleanly", async () => {
+  assert.match(
+    await answerContacts({ memberId: "x", apiKey: "test", question: "Mostrame mis contactos", supabase: { select: async () => [] } }),
+    /todavía no tiene Google Contacts conectado/,
+  );
+  await assert.rejects(searchGoogleContacts({ apiKey: "test", integration: {}, question: "Mostrame mis contactos" }));
+  assert.match(
+    await answerContacts({
+      memberId: "x",
+      apiKey: "test",
+      question: "Mostrame mis contactos",
+      supabase: { select: async () => [{ connected_account_id: "ca_test", composio_user_id: "x" }] },
+      fetchImpl: async () => { throw new Error("network"); },
+    }),
+    /No pude consultar Google Contacts/,
+  );
+  assert.match(formatContacts([]), /No encontré contactos/);
+});
