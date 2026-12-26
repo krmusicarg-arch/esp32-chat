@@ -594,3 +594,22 @@ Antes de habilitarlo, revisar y aplicar manualmente `database/migrations/2026113
 ```
 
 Una ingesta aceptada responde `201` con `{"status":"ok","scan":{"scan_id":"…","vehicle_id":"…","status":"stored"}}`. Para pasos y limitaciones, ver `mecanico/AutoScanAI/README.md`.
+
+## Búsqueda en Google Drive
+
+Robertito busca archivos por nombre y texto indexado de Drive y devuelve hasta
+ocho enlaces con la fecha de modificación. No descarga ni modifica archivos.
+La búsqueda depende de los archivos visibles para la cuenta conectada.
+
+1. Ejecutá la migración `database/migrations/20261226_google_drive_provider.sql`
+   en Supabase.
+2. Conectá Google Drive en Composio para cada integrante que quiera usarlo.
+   Para listar metadatos alcanza el permiso `drive.metadata.readonly`.
+3. Registrá una fila por integrante en `family_assistant.family_member_integrations`,
+   siguiendo el procedimiento de Gmail con `provider = 'google_drive'`.
+   Usá el `composio_user_id` y `connected_account_id` correspondientes a esa conexión.
+4. Desplegá el backend actualizado en Vercel. Se reutiliza `COMPOSIO_API_KEY`.
+   Instant permanece deshabilitado.
+
+Probá “Buscame la factura de EPEC en Drive” o “Mostrame los últimos archivos de Drive”.
+Las pruebas locales se ejecutan con `node --test drive.service.test.mjs`.
