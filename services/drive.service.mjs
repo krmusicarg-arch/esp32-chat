@@ -60,12 +60,10 @@ export async function searchDriveFiles({ apiKey, integration, question, fetchImp
 export function formatDriveFiles(files) {
   if (!files.length) return "No encontré archivos con esos datos. ¿Me decís otro nombre o alguna palabra del documento?";
   const lines = files.map(f => {
-    const link = typeof f.webViewLink === "string" && /^https:\/\/(?:drive|docs)\.google\.com\//.test(f.webViewLink)
-      ? f.webViewLink : "https://drive.google.com/open?id=" + encodeURIComponent(f.id);
     const date = f.modifiedTime && !Number.isNaN(Date.parse(f.modifiedTime))
       ? new Intl.DateTimeFormat("es-AR", { timeZone: "America/Argentina/Cordoba", day: "numeric", month: "short", year: "numeric" }).format(new Date(f.modifiedTime))
       : null;
-    return "• " + f.name + (date ? " (modificado " + date + ")" : "") + "\n" + link;
+    return "• " + f.name + (date ? " (modificado " + date + ")" : "");
   });
   return "Encontré estos archivos:\n" + lines.join("\n");
 }

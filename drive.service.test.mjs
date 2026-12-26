@@ -20,7 +20,7 @@ test("builds a bounded search with document terms", () => {
   assert.equal(buildDriveQuery("Mostrame los últimos archivos de Drive"), "trashed = false");
   assert.match(buildDriveQuery("Buscame las partidas de nacimiento"), /name contains 'partida'.*name contains 'partidas'.*fullText contains 'nacimiento'/);
 });
-test("uses the selected member's integration and returns links", async () => {
+test("uses the selected member's integration and omits web links", async () => {
   const integration = { connected_account_id: "ca_test", composio_user_id: "member-test" };
   const supabase = { select: async (table, query) => {
     assert.equal(table, "family_member_integrations");
@@ -36,11 +36,11 @@ test("uses the selected member's integration and returns links", async () => {
       assert.equal(body.user_id, "member-test");
       assert.match(body.arguments.q, /epec/);
       return { ok: true, json: async () => ({ successful: true, data: { files: [
-        { id: "file_123", name: "Factura EPEC", modifiedTime: "2026-12-01T12:00:00Z" }
+        { id: "file_123", name: "Factura EPEC", modifiedTime: "2026-12-01T12:00:00Z", webViewLink: "https://drive.google.com/file/d/file_123/view" }
       ] } }) };
     } });
   assert.match(answer, /Factura EPEC/);
-  assert.match(answer, /drive.google.com\/open\?id=file_123/);
+  assert.doesNotMatch(answer, /https?:\/\//);
 });
 test("missing connection and failed calls have clear responses", async () => {
   assert.match(await answerDrive({ memberId: "x", apiKey: "test", supabase: { select: async () => [] } }), /todavía no tiene/);
