@@ -1,12 +1,13 @@
 const EXECUTE = "https://backend.composio.dev/api/v3.1/tools/execute/GOOGLEDRIVE_FIND_FILE";
-const STOP = new Set("a al con de del el en la las lo los me mi mis para por un una unos unas y que el buscame busca buscar encontrame encontra encuentra encontrar mostrame mostra mostrar muestra decime dime lista listame listar tengo tenemos cuales cual donde esta estan hay ultimo ultima ultimos ultimas reciente recientes archivo archivos documento documentos documentacion drive google carpeta carpetas subi subidos guardados guardadas".split(" "));
+const STOP = new Set("a al con de del el en la las lo los me mi mis para por un una unos unas y que el buscame busca buscas buscar buscarme busques encontrame encontra encuentra encontrar mostrame mostra mostrar muestra decime dime lista listame listar tengo tenemos cuales cual donde esta estan hay ultimo ultima ultimos ultimas reciente recientes archivo archivos documento documentos documentacion drive google carpeta carpetas subi subidos guardados guardadas necesito podes tenes quiero pasas pasame ver".split(" "));
 const fold = (s) => String(s).normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 
 export function isDriveRequest(question) {
   const n = fold(question);
-  const action = /\b(?:busca|buscame|buscar|encontra|encontrame|encontrar|mostra|mostrame|mostrar|muestra|lista|listame|listar|donde|cuales|ultimos|ultimas|tengo|quiero ver)\b/.test(n);
+  const action = /\b(?:busca|buscame|buscas|buscar|buscarme|busques|encontra|encontrame|encontrar|mostra|mostrame|mostrar|muestra|lista|listame|listar|donde|cuales|ultimos|ultimas|tengo|tenes|necesito|pasas|pasame|quiero ver)\b/.test(n);
   const explicit = /\b(?:google drive|drive)\b/.test(n);
-  const docs = /\b(?:archivo|archivos|documento|documentos|documentacion|pdf|escrituras?|polizas?|certificados?|facturas?|presupuestos?|contratos?)\b/.test(n);
+  const docs = /\b(?:archivo|archivos|documento|documentos|documentacion|pdf|escrituras?|polizas?|certificados?|facturas?|presupuestos?|contratos?)\b/.test(n)
+    || /\b(?:partidas?|actas?)\s+de\s+(?:nacimiento|matrimonio|defuncion)\b/.test(n);
   return action && (explicit || docs);
 }
 
@@ -17,7 +18,10 @@ export function driveSearchTerms(question) {
 
 export function buildDriveQuery(question) {
   const terms = driveSearchTerms(question);
-  const conditions = terms.map(word => "(name contains '" + word + "' or fullText contains '" + word + "')");
+  const conditions = terms.map(word => {
+    const variants = /^(partidas?|actas?)$/.test(word) ? [word.replace(/s$/, ""), word.replace(/s$/, "") + "s"] : [word];
+    return "(" + variants.flatMap(v => ["name contains '" + v + "'", "fullText contains '" + v + "'"]).join(" or ") + ")";
+  });
   return ["trashed = false", ...conditions].join(" and ");
 }
 

@@ -8,11 +8,15 @@ test("detects document searches without capturing ordinary conversation", () => 
   assert.equal(isDriveRequest("Mostrame los últimos archivos de Google Drive"), true);
   assert.equal(isDriveRequest("Qué lindo día para tocar el bajo"), false);
   assert.equal(isDriveRequest("Tengo que pagar EPEC"), false);
+  assert.equal(isDriveRequest("Buscame las partidas de nacimiento"), true);
+  assert.equal(isDriveRequest("¿Tenés las partidas de nacimiento?"), true);
+  assert.equal(isDriveRequest("Hoy jugué una partida de ajedrez"), false);
 });
 test("builds a bounded search with document terms", () => {
   assert.deepEqual(driveSearchTerms("Buscame la factura de EPEC en Drive"), ["factura", "epec"]);
   assert.match(buildDriveQuery("Buscame la factura de EPEC en Drive"), /trashed = false.*fullText contains 'factura'.*fullText contains 'epec'/);
   assert.equal(buildDriveQuery("Mostrame los últimos archivos de Drive"), "trashed = false");
+  assert.match(buildDriveQuery("Buscame las partidas de nacimiento"), /name contains 'partida'.*name contains 'partidas'.*fullText contains 'nacimiento'/);
 });
 test("uses the selected member's integration and returns links", async () => {
   const integration = { connected_account_id: "ca_test", composio_user_id: "member-test" };
