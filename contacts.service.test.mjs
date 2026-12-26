@@ -25,6 +25,11 @@ test("extracts bounded search terms without generic contact filler words", () =>
   assert.equal(contactsSearchQuery("Buscame en contactos el teléfono de Juan Pérez"), "juan pérez");
   assert.equal(contactsSearchQuery("Mostrame mis contactos"), "");
   assert.equal(contactsSearchQuery("¿Cuál es el mail del pediatra en Google Contacts?"), "pediatra");
+  assert.equal(contactsSearchQuery("Pasame los contactos de los medicos que tengas"), "medico");
+  assert.equal(contactsSearchQuery("Buscame los contactos de médicos guardados"), "médico");
+  assert.equal(contactsSearchQuery("Mostrame los contactos de pediatras agendados"), "pediatra");
+  assert.equal(contactsSearchQuery("Buscame en contactos a los doctores"), "doctor");
+  assert.equal(contactsSearchQuery("Buscame en contactos a Tomás"), "tomás");
 });
 
 test("uses GOOGLECONTACTS_SEARCH_CONTACTS when query terms are present", async () => {

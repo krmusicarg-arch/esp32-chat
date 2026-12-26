@@ -4,11 +4,20 @@ const LIST_URL = `${COMPOSIO_EXECUTE_BASE}/GOOGLECONTACTS_LIST_CONNECTIONS`;
 const PERSON_FIELDS = "names,phoneNumbers,emailAddresses,organizations,birthdays";
 
 const STOP = new Set(
-  "a al con de del el en la las lo los me mi mis para por un una unos unas y o que su sus es son esta estan hay busca buscame buscas buscar buscarme busques encontra encontrame encontrar mostra mostrame mostrar muestra lista listame listar decime dime dame pasa pasame pasas cual cuales tengo tenemos tenes necesito quiero ver contacto contactos google contacts agenda libreta directorio numero numeros telefono telefonos tel cel celular whatsapp mail mails email emails correo correos direccion direcciones cumpleanos nota notas dato datos info informacion"
+  "a al con de del el en la las lo los me mi mis tu tus su sus para por un una unos unas y o que es son esta estan hay busca buscame buscas buscar buscarme busques encontra encontrame encontrar mostra mostrame mostrar muestra lista listame listar decime dime dame pasa pasame pasas cual cuales tengo tenemos tenes tengas tenga tengan tengamos necesito quiero ver guardado guardados guardada guardadas agendado agendados agendada agendadas registrado registrados registrada registradas cargado cargados cargada cargadas todos todas todo algun alguno alguna algunos algunas estos estas esos esas otro otra otros otras aparezca aparezcan contacto contactos google contacts agenda libreta directorio numero numeros telefono telefonos tel cel celular whatsapp mail mails email emails correo correos direccion direcciones cumpleanos nota notas dato datos info informacion"
     .split(" "),
 );
 
 const fold = (s) => String(s || "").normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+
+function singularizeTerm(word) {
+  if (word.length <= 4) return word;
+  if (/[áéíóú]s$/u.test(word)) return word;
+  if (/ces$/u.test(word)) return word.slice(0, -3) + "z";
+  if (/(?:or|ar|er|il|on)es$/u.test(word)) return word.slice(0, -2);
+  if (/[aeo]s$/u.test(word)) return word.slice(0, -1);
+  return word;
+}
 
 export function isContactsRequest(question) {
   const n = fold(question);
@@ -20,6 +29,7 @@ export function isContactsRequest(question) {
 export function contactsSearchQuery(question) {
   const words = [...new Set(String(question || "").toLowerCase().match(/[\p{L}\p{N}]+/gu) || [])]
     .filter((w) => w.length > 1 && !STOP.has(fold(w)))
+    .map(singularizeTerm)
     .slice(0, 5);
   return words.join(" ");
 }
@@ -104,7 +114,9 @@ export function formatContacts(people) {
   }
   const lines = people.map((person) => {
     const name = person?.names?.find((n) => n?.displayName)?.displayName?.trim() || "Sin nombre";
-    const org = person?.organizations?.find((o) => o?.name)?.name?.trim() || null;
+    const orgEntry = person?.organizations?.find((o) => o?.name || o?.title);
+    const orgParts = [orgEntry?.name?.trim(), orgEntry?.title?.trim()].filter(Boolean);
+    const org = orgParts.length ? [...new Set(orgParts)].join(" - ") : null;
     const phones = uniqueValues(person?.phoneNumbers);
     const emails = uniqueValues(person?.emailAddresses);
     const birthday = formatBirthday(person?.birthdays);
