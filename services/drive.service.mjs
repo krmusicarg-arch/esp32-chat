@@ -6,9 +6,7 @@ export function isDriveRequest(question) {
   const n = fold(question);
   const action = /\b(?:busca|buscame|buscas|buscar|buscarme|busques|encontra|encontrame|encontrar|mostra|mostrame|mostrar|muestra|lista|listame|listar|donde|cuales|ultimos|ultimas|tengo|tenes|necesito|pasas|pasame|quiero ver)\b/.test(n);
   const explicit = /\b(?:google drive|drive)\b/.test(n);
-  const docs = /\b(?:archivo|archivos|documento|documentos|documentacion|pdf|escrituras?|polizas?|certificados?|facturas?|presupuestos?|contratos?)\b/.test(n)
-    || /\b(?:partidas?|actas?)\s+de\s+(?:nacimiento|matrimonio|defuncion)\b/.test(n);
-  return action && (explicit || docs);
+  return action && explicit;
 }
 
 export function driveSearchTerms(question) {

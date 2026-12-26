@@ -2,15 +2,17 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { isDriveRequest, driveSearchTerms, buildDriveQuery, getDriveIntegration, searchDriveFiles, formatDriveFiles, answerDrive } from "./services/drive.service.mjs";
 
-test("detects document searches without capturing ordinary conversation", () => {
+test("detects Drive searches only when Drive is mentioned explicitly", () => {
   assert.equal(isDriveRequest("Buscame la escritura de casa en Drive"), true);
-  assert.equal(isDriveRequest("¿Dónde está la póliza del auto?"), true);
+  assert.equal(isDriveRequest("busca en drive partidas de nacimientos"), true);
   assert.equal(isDriveRequest("Mostrame los últimos archivos de Google Drive"), true);
+  assert.equal(isDriveRequest("¿Dónde está la póliza del auto?"), false);
   assert.equal(isDriveRequest("Qué lindo día para tocar el bajo"), false);
   assert.equal(isDriveRequest("Tengo que pagar EPEC"), false);
-  assert.equal(isDriveRequest("Buscame las partidas de nacimiento"), true);
-  assert.equal(isDriveRequest("¿Tenés las partidas de nacimiento?"), true);
+  assert.equal(isDriveRequest("Buscame las partidas de nacimiento"), false);
+  assert.equal(isDriveRequest("¿Tenés las partidas de nacimiento?"), false);
   assert.equal(isDriveRequest("Hoy jugué una partida de ajedrez"), false);
+  assert.equal(isDriveRequest("Ayer subí un archivo a Drive"), false);
 });
 test("builds a bounded search with document terms", () => {
   assert.deepEqual(driveSearchTerms("Buscame la factura de EPEC en Drive"), ["factura", "epec"]);
