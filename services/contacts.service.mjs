@@ -1,7 +1,7 @@
 const COMPOSIO_EXECUTE_BASE = "https://backend.composio.dev/api/v3.1/tools/execute";
 const SEARCH_URL = `${COMPOSIO_EXECUTE_BASE}/GOOGLECONTACTS_SEARCH_CONTACTS`;
 const LIST_URL = `${COMPOSIO_EXECUTE_BASE}/GOOGLECONTACTS_LIST_CONNECTIONS`;
-const PERSON_FIELDS = "names,phoneNumbers,emailAddresses,organizations,birthdays";
+const PERSON_FIELDS = "names,phoneNumbers,emailAddresses,organizations,birthdays,nicknames";
 
 const STOP = new Set(
   "a al con de del el en la las lo los me mi mis tu tus su sus para por un una unos unas y o que es son esta estan hay busca buscame buscas buscar buscarme busques encontra encontrame encontrar mostra mostrame mostrar muestra lista listame listar decime dime dame pasa pasame pasas cual cuales tengo tenemos tenes tengas tenga tengan tengamos necesito quiero ver guardado guardados guardada guardadas agendado agendados agendada agendadas registrado registrados registrada registradas cargado cargados cargada cargadas todos todas todo algun alguno alguna algunos algunas estos estas esos esas otro otra otros otras aparezca aparezcan contacto contactos google contacts agenda libreta directorio numero numeros telefono telefonos tel cel celular whatsapp mail mails email emails correo correos direccion direcciones cumpleanos nota notas dato datos info informacion"
@@ -11,6 +11,8 @@ const STOP = new Set(
 const fold = (s) => String(s || "").normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 
 function singularizeTerm(word) {
+  // Personal names such as Carlos and Lucas must remain unchanged.
+  if (!/^(?:m[eé]dicos|pediatras|doctores|dentistas|abogados|electricistas|plomeros|profesores|ingenieros)$/u.test(word)) return word;
   if (word.length <= 4) return word;
   if (/[áéíóú]s$/u.test(word)) return word;
   if (/ces$/u.test(word)) return word.slice(0, -3) + "z";
@@ -60,36 +62,110 @@ function extractPeople(data, isSearch) {
   return [];
 }
 
+function normalizeMatch(value) {
+  return fold(value).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+function editDistance(a, b) {
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) {
+      next[j] = Math.min(next[j - 1] + 1, row[j] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    row = next;
+  }
+  return row[b.length];
+}
+function contactWords(person) {
+  const values = [
+    ...(person?.names || []).flatMap(n => [n.displayName, n.givenName, n.familyName, n.middleName]),
+    ...(person?.nicknames || []).map(n => n.value),
+    ...(person?.organizations || []).flatMap(n => [n.name, n.title]),
+    ...(person?.emailAddresses || []).map(n => n.value),
+    ...(person?.phoneNumbers || []).map(n => n.value),
+  ];
+  return [...new Set(values.flatMap(v => normalizeMatch(v || "").split(" ")).filter(Boolean))];
+}
+function wordScore(query, word) {
+  if (query === word) return 4;
+  if (word.startsWith(query)) return 3;
+  if (query.length >= 3 && word.includes(query)) return 2.5;
+  const maxEdits = query.length >= 7 ? 2 : query.length >= 4 ? 1 : 0;
+  if (maxEdits && Math.abs(query.length - word.length) <= maxEdits
+      && editDistance(query, word) <= maxEdits) return 2;
+  return 0;
+}
+export function rankContacts(people, query) {
+  const terms = normalizeMatch(query).split(" ").filter(Boolean);
+  return people.map(person => {
+    const words = contactWords(person);
+    const scores = terms.map(term => Math.max(0, ...words.map(word => wordScore(term, word))));
+    return { person, matched: scores.filter(Boolean).length, total: terms.length,
+      score: scores.reduce((a, b) => a + b, 0) };
+  }).filter(item => item.matched > 0)
+    .sort((a, b) => b.matched - a.matched || b.score - a.score);
+}
 export async function searchGoogleContacts({ apiKey, integration, question, fetchImpl = fetch }) {
   if (!apiKey || !integration?.connected_account_id || !integration?.composio_user_id) {
     throw new Error("contacts_not_connected");
   }
   const query = contactsSearchQuery(question);
-  const isSearch = Boolean(query);
-  const url = isSearch ? SEARCH_URL : LIST_URL;
-  const args = isSearch
-    ? { query, page_size: 8, read_mask: PERSON_FIELDS }
-    : { page_size: 10, person_fields: PERSON_FIELDS };
-
-  const response = await fetchImpl(url, {
-    method: "POST",
-    headers: { "x-api-key": apiKey, "content-type": "application/json" },
-    body: JSON.stringify({
-      connected_account_id: integration.connected_account_id,
-      user_id: integration.composio_user_id,
-      version: "latest",
-      arguments: args,
-    }),
-    signal: AbortSignal.timeout(20000),
-  });
-  const payload = await response.json().catch(() => null);
-  if (!response.ok || !payload || payload.successful === false || payload.error) {
-    const error = new Error("contacts_unavailable");
-    error.status = response.status;
-    throw error;
+  const signal = AbortSignal.timeout(18000);
+  async function call(url, args) {
+    const response = await fetchImpl(url, {
+      method: "POST", headers: { "x-api-key": apiKey, "content-type": "application/json" },
+      body: JSON.stringify({ connected_account_id: integration.connected_account_id,
+        user_id: integration.composio_user_id, version: "latest", arguments: args }),
+      signal,
+    });
+    const payload = await response.json().catch(() => null);
+    if (!response.ok || !payload || payload.successful === false || payload.error) {
+      const error = new Error("contacts_unavailable");
+      error.status = response.status;
+      throw error;
+    }
+    return payload.data?.response_data ?? payload.data;
   }
-  const data = payload.data?.response_data ?? payload.data;
-  return extractPeople(data, isSearch);
+  if (!query) {
+    return extractPeople(await call(LIST_URL, { page_size: 10, person_fields: PERSON_FIELDS }), false);
+  }
+  let people = [];
+  try {
+    people = extractPeople(await call(SEARCH_URL, { query, page_size: 30, read_mask: PERSON_FIELDS }), true);
+  } catch {
+    // A paginated list can still work when the search cache is unavailable.
+  }
+  let ranked = rankContacts(people, query);
+  if (ranked.some(item => item.matched === item.total)) {
+    return ranked.filter(item => item.matched === item.total).slice(0, 8).map(item => item.person);
+  }
+  const seen = new Set(), collected = [];
+  function add(items) {
+    for (const person of items) {
+      const key = person.resourceName || JSON.stringify(person);
+      if (!seen.has(key)) { seen.add(key); collected.push(person); }
+    }
+  }
+  add(people);
+  let pageToken;
+  const tokens = new Set();
+  for (let page = 0; page < 6; page++) {
+    let data;
+    try {
+      data = await call(LIST_URL, { page_size: 500, person_fields: PERSON_FIELDS,
+        ...(pageToken ? { page_token: pageToken } : {}) });
+    } catch (error) {
+      if (!collected.length) throw error;
+      break;
+    }
+    add(extractPeople(data, false));
+    pageToken = data?.nextPageToken || data?.next_page_token;
+    if (!pageToken || tokens.has(pageToken)) break;
+    tokens.add(pageToken);
+  }
+  ranked = rankContacts(collected, query);
+  const complete = ranked.filter(item => item.matched === item.total);
+  return (complete.length ? complete : ranked).slice(0, 8).map(item => item.person);
 }
 
 function uniqueValues(items) {
@@ -140,7 +216,9 @@ export async function answerContacts({ supabase, memberId, apiKey, question, fet
       return "Este integrante todavía no tiene Google Contacts conectado en Composio.";
     }
     const people = await searchGoogleContacts({ apiKey, integration, question, fetchImpl });
-    return formatContacts(people);
+    const query = contactsSearchQuery(question);
+    const partial = query && people.length && !rankContacts(people, query).some(item => item.matched === item.total);
+    return partial ? "No encontré una coincidencia completa. Estas son opciones parciales:\n" + formatContacts(people) : formatContacts(people);
   } catch (error) {
     console.error("[Contacts] lookup failed:", JSON.stringify({
       code: error?.message || "contacts_unavailable",

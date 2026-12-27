@@ -4,6 +4,7 @@ import {
   answerContacts,
   contactsSearchQuery,
   formatContacts,
+  rankContacts,
   isContactsRequest,
   searchGoogleContacts,
 } from "./services/contacts.service.mjs";
@@ -54,7 +55,7 @@ test("uses GOOGLECONTACTS_SEARCH_CONTACTS when query terms are present", async (
       assert.equal(body.connected_account_id, "ca_test");
       assert.equal(body.user_id, "member-test");
       assert.equal(body.arguments.query, "pediatra");
-      assert.equal(body.arguments.read_mask, "names,phoneNumbers,emailAddresses,organizations,birthdays");
+      assert.equal(body.arguments.read_mask, "names,phoneNumbers,emailAddresses,organizations,birthdays,nicknames");
       return {
         ok: true,
         json: async () => ({
@@ -95,7 +96,7 @@ test("uses GOOGLECONTACTS_LIST_CONNECTIONS when listing contacts without a filte
     fetchImpl: async (url, options) => {
       assert.match(url, /GOOGLECONTACTS_LIST_CONNECTIONS$/);
       const body = JSON.parse(options.body);
-      assert.equal(body.arguments.person_fields, "names,phoneNumbers,emailAddresses,organizations,birthdays");
+      assert.equal(body.arguments.person_fields, "names,phoneNumbers,emailAddresses,organizations,birthdays,nicknames");
       return {
         ok: true,
         json: async () => ({
@@ -130,4 +131,30 @@ test("handles missing connection, empty results and API errors cleanly", async (
     /No pude consultar Google Contacts/,
   );
   assert.match(formatContacts([]), /No encontré contactos/);
+});
+
+test("matches reordered names, accents, prefixes and small typos across pages", async () => {
+  const daniel = { resourceName: "people/1", names: [{ displayName: "Ruiz, Daniel", givenName: "Daniel", familyName: "Ruiz" }], phoneNumbers: [{ value: "351123456" }] };
+  const other = { resourceName: "people/2", names: [{ displayName: "Daniel Pérez" }] };
+  const calls = [];
+  const people = await searchGoogleContacts({
+    apiKey: "test", integration: { connected_account_id: "ca_test", composio_user_id: "test" },
+    question: "Buscame en contactos Daniell Ruis",
+    fetchImpl: async (url, options) => {
+      const args = JSON.parse(options.body).arguments;
+      calls.push({ url, args });
+      if (url.endsWith("SEARCH_CONTACTS")) return { ok: true, json: async () => ({ successful: true, data: { results: [] } }) };
+      const data = args.page_token ? { connections: [daniel] } : { connections: [other], nextPageToken: "page2" };
+      return { ok: true, json: async () => ({ successful: true, data }) };
+    },
+  });
+  assert.equal(people[0].resourceName, "people/1");
+  assert.equal(calls.length, 3);
+  assert.equal(calls[2].args.page_token, "page2");
+});
+test("keeps personal names intact and ranks reversed or abbreviated names", () => {
+  assert.equal(contactsSearchQuery("Buscame en contactos Carlos Ruiz"), "carlos ruiz");
+  const people = [{ names: [{ displayName: "Ruiz, Daniel" }] }, { names: [{ displayName: "Daniel Gómez" }] }];
+  assert.equal(rankContacts(people, "Daniel Ruiz")[0].person, people[0]);
+  assert.equal(rankContacts(people, "Dani Rui")[0].matched, 2);
 });
