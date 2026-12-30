@@ -25,7 +25,8 @@ function singularizeTerm(word) {
 
 export function isContactsRequest(question) {
   const n = fold(question);
-  const action = /\b(?:busca|buscame|buscas|buscar|buscarme|busques|encontra|encontrame|encontrar|mostra|mostrame|mostrar|muestra|lista|listame|listar|decime|dime|dame|pasa|pasame|pasas|cual|cuales|tenes|tengo|necesito|quiero ver|numero|telefono|tel|cel|celular|whatsapp|mail|email|correo|direccion)\b/.test(n);
+  const action = /\b(?:busca|buscame|buscas|buscar|buscarme|busques|encontra|encontrame|encontrar|mostra|mostrame|mostrar|muestra|lista|listame|listar|decime|dime|dame|pasa|pasame|pasas|cual|cuales|tenes|tengo|necesito|quiero ver|numero|telefono|tel|cel|celular|whatsapp|mail|email|correo|direccion)\b/.test(n)
+    || (/\bque etiquetas\b/.test(n) && /\b(?:contactos|google contacts)\b/.test(n));
   const explicit = /\b(?:google contacts|contacto|contactos|agenda de contactos|libreta de contactos)\b/.test(n);
   const label = /\b(?:etiqueta|grupo)\s+(?:de\s+)?[\p{L}\p{N}]+/u.test(n);
   const mailOrDrive = /\b(?:gmail|correos?|emails?|mails?|bandeja|drive|inbox|spam)\b/.test(n);
@@ -141,11 +142,12 @@ function contactGroupsPage(payload) {
 const groupNameOf = group => group?.formattedName || group?.formatted_name || group?.name || "";
 const groupResourceOf = group => group?.resourceName || group?.resource_name;
 
-export async function searchGoogleContacts({ apiKey, integration, question, fetchImpl = fetch, onGroup = () => {} }) {
+export async function searchGoogleContacts({ apiKey, integration, question, fetchImpl = fetch, onGroup = () => {}, onGroups = () => {} }) {
   if (!apiKey || !integration?.connected_account_id || !integration?.composio_user_id) {
     throw new Error("contacts_not_connected");
   }
   const query = contactsSearchQuery(question);
+  const listGroups = /\b(?:etiquetas|grupos)\b/.test(fold(question)) && !query;
   const signal = AbortSignal.timeout(18000);
   async function call(url, args) {
     const response = await fetchImpl(url, {
@@ -162,7 +164,7 @@ export async function searchGoogleContacts({ apiKey, integration, question, fetc
     }
     return payload.data?.response_data ?? payload.data;
   }
-  if (!query) {
+  if (!query && !listGroups) {
     return extractPeople(await call(LIST_URL, { page_size: 10, person_fields: PERSON_FIELDS }), false);
   }
   // Google labels are contact groups. Resolve the label name to its resource
@@ -180,6 +182,10 @@ export async function searchGoogleContacts({ apiKey, integration, question, fetc
     } while (groupToken);
   } catch (error) { groupError = error; }
   if (groupError && explicitGroup) throw groupError;
+  if (listGroups) {
+    onGroups([...new Set(groups.map(groupNameOf).filter(Boolean))]);
+    return [];
+  }
   const group = !groupError && groups.find(g =>
     [g?.name, g?.formattedName, g?.formatted_name].some(n => n && normalizeMatch(n) === normalizeMatch(query)));
   const resourceName = group && groupResourceOf(group);
@@ -289,8 +295,12 @@ export async function answerContacts({ supabase, memberId, apiKey, question, fet
     if (!integration) {
       return "Este integrante todavía no tiene Google Contacts conectado en Composio.";
     }
-    let groupName;
-    const people = await searchGoogleContacts({ apiKey, integration, question, fetchImpl, onGroup:name => { groupName = name; } });
+    let groupName, groupNames;
+    const people = await searchGoogleContacts({ apiKey, integration, question, fetchImpl,
+      onGroup:name => { groupName = name; }, onGroups:names => { groupNames = names; } });
+    if (groupNames) return groupNames.length
+      ? "Etiquetas de Google Contacts de la cuenta conectada:\n" + groupNames.map(n => "• " + n).join("\n")
+      : "Google Contacts no devolvió etiquetas para la cuenta conectada.";
     if (groupName) return people.length
       ? "Contactos de la etiqueta " + groupName + ":\n" + formatContacts(people).replace(/^Encontré estos contactos:\n/, "")
       : "La etiqueta " + groupName + " no tiene contactos.";

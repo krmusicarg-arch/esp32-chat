@@ -215,6 +215,23 @@ test("indica las etiquetas de la cuenta conectada cuando no coincide", async () 
   assert.match(answer, /cuenta de Google Contacts conectada/);
   assert.match(answer, /Amigos/);
 });
+
+test("lista etiquetas reales de Google Contacts sin consultar Gmail ni contactos", async () => {
+  const answer = await answerContacts({
+    supabase:{select:async () => [{connected_account_id:"ca", composio_user_id:"member"}]},
+    memberId:"member", apiKey:"test", question:"Mostrame las etiquetas de Google Contacts",
+    fetchImpl:async url => {
+      assert.match(url, /LIST_CONTACT_GROUPS$/);
+      return {ok:true, json:async () => ({successful:true, data:{contactGroups:[
+        {name:"Familia", resourceName:"contactGroups/1"},
+        {name:"Amigos", resourceName:"contactGroups/2"}
+      ]}})};
+    },
+  });
+  assert.match(answer, /Familia/);
+  assert.match(answer, /Amigos/);
+  assert.equal(isContactsRequest("¿Qué etiquetas tengo en Google Contacts?"), true);
+});
 test("keeps personal names intact and ranks reversed or abbreviated names", () => {
   assert.equal(contactsSearchQuery("Buscame en contactos Carlos Ruiz"), "carlos ruiz");
   const people = [{ names: [{ displayName: "Ruiz, Daniel" }] }, { names: [{ displayName: "Daniel Gómez" }] }];
