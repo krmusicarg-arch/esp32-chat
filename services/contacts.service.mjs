@@ -264,12 +264,31 @@ function formatBirthday(birthdays) {
   return date.year ? `${d}/${m}/${date.year}` : `${d}/${m}`;
 }
 
+function contactName(person) {
+  const n = person?.names?.find(n => n.displayName || n.givenName || n.familyName);
+  return n?.displayName?.trim() || [n?.givenName, n?.familyName].filter(Boolean).join(" ").trim() || "Sin nombre";
+}
+
+function exactContactName(person, query) {
+  const key = normalizeMatch(query);
+  if (!key) return false;
+  return (person?.names || []).some(n => [
+    n.displayName, [n.givenName, n.familyName].filter(Boolean).join(" "),
+  ].some(name => name && normalizeMatch(name) === key));
+}
+
+function formatContactNames(people) {
+  if (!people.length) return "No encontré contactos con esos datos. ¿Me decís otro nombre o apellido?";
+  return "Encontré estos nombres:\n" + people.map(p => "• " + contactName(p)).join("\n")
+    + "\nPedime los datos con el nombre completo.";
+}
+
 export function formatContacts(people) {
   if (!people.length) {
     return "No encontré contactos con esos datos. ¿Me decís otro nombre o apellido?";
   }
   const lines = people.map((person) => {
-    const name = person?.names?.find((n) => n?.displayName)?.displayName?.trim() || "Sin nombre";
+    const name = contactName(person);
     const orgEntry = person?.organizations?.find((o) => o?.name || o?.title);
     const orgParts = [orgEntry?.name?.trim(), orgEntry?.title?.trim()].filter(Boolean);
     const org = orgParts.length ? [...new Set(orgParts)].join(" - ") : null;
@@ -302,11 +321,12 @@ export async function answerContacts({ supabase, memberId, apiKey, question, fet
       ? "Etiquetas de Google Contacts de la cuenta conectada:\n" + groupNames.map(n => "• " + n).join("\n")
       : "Google Contacts no devolvió etiquetas para la cuenta conectada.";
     if (groupName) return people.length
-      ? "Contactos de la etiqueta " + groupName + ":\n" + formatContacts(people).replace(/^Encontré estos contactos:\n/, "")
+      ? "Contactos de la etiqueta " + groupName + ":\n" + formatContactNames(people)
       : "La etiqueta " + groupName + " no tiene contactos.";
     const query = contactsSearchQuery(question);
-    const partial = query && people.length && !rankContacts(people, query).some(item => item.matched === item.total);
-    return partial ? "No encontré una coincidencia completa. Estas son opciones parciales:\n" + formatContacts(people) : formatContacts(people);
+    const exact = people.filter(p => exactContactName(p, query));
+    if (exact.length === 1) return formatContacts(exact);
+    return formatContactNames(exact.length > 1 ? exact : people);
   } catch (error) {
     if (error?.message === "contact_group_not_found")
       return error.groupNames?.length

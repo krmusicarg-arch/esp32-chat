@@ -80,11 +80,7 @@ test("uses GOOGLECONTACTS_SEARCH_CONTACTS when query terms are present", async (
     },
   });
   assert.match(answer, /Dr\. Juan Gómez/);
-  assert.match(answer, /Clínica del Niño/);
-  assert.match(answer, /Tel: \+54 351 555-0101/);
-  assert.equal((answer.match(/\+54 351 555-0101/g) || []).length, 1);
-  assert.match(answer, /Email: pediatra@example\.com/);
-  assert.match(answer, /Cumple: 14\/05/);
+  assert.doesNotMatch(answer, /Clínica del Niño|351 555|pediatra@example|14\/05/);
 });
 
 test("uses GOOGLECONTACTS_LIST_CONNECTIONS when listing contacts without a filter", async () => {
@@ -111,7 +107,29 @@ test("uses GOOGLECONTACTS_LIST_CONNECTIONS when listing contacts without a filte
     },
   });
   assert.match(answer, /Ana Ruiz/);
-  assert.match(answer, /351-400-1234/);
+  assert.doesNotMatch(answer, /351-400-1234/);
+});
+
+test("muestra solo nombres para varias coincidencias y datos para un nombre exacto", async () => {
+  const people = [
+    {names:[{displayName:"Daniel Ruiz", givenName:"Daniel", familyName:"Ruiz"}], phoneNumbers:[{value:"111111"}], emailAddresses:[{value:"d@example.com"}]},
+    {names:[{displayName:"Daniel Pérez", givenName:"Daniel", familyName:"Pérez"}], phoneNumbers:[{value:"222222"}]},
+  ];
+  const ask = question => answerContacts({
+    supabase:{select:async () => [{connected_account_id:"ca", composio_user_id:"member"}]},
+    memberId:"member", apiKey:"test", question,
+    fetchImpl:async url => ({ok:true, json:async () => ({successful:true, data:
+      url.endsWith("LIST_CONTACT_GROUPS") ? {contactGroups:[]} : {results:people.map(person => ({person}))}
+    })}),
+  });
+  const many = await ask("Buscame en contactos Daniel");
+  assert.match(many, /Daniel Ruiz/);
+  assert.match(many, /Daniel Pérez/);
+  assert.doesNotMatch(many, /111111|222222|d@example/);
+  const exact = await ask("Buscame en contactos Daniel Ruiz");
+  assert.match(exact, /111111/);
+  assert.match(exact, /d@example/);
+  assert.doesNotMatch(exact, /Daniel Pérez|222222/);
 });
 
 test("handles missing connection, empty results and API errors cleanly", async () => {
