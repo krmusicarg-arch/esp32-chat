@@ -27,7 +27,9 @@ export function isContactsRequest(question) {
   const n = fold(question);
   const action = /\b(?:busca|buscame|buscas|buscar|buscarme|busques|encontra|encontrame|encontrar|mostra|mostrame|mostrar|muestra|lista|listame|listar|decime|dime|dame|pasa|pasame|pasas|cual|cuales|tenes|tengo|necesito|quiero ver|numero|telefono|tel|cel|celular|whatsapp|mail|email|correo|direccion)\b/.test(n);
   const explicit = /\b(?:google contacts|contacto|contactos|agenda de contactos|libreta de contactos)\b/.test(n);
-  return action && explicit;
+  const label = /\b(?:etiqueta|grupo)\s+(?:de\s+)?[\p{L}\p{N}]+/u.test(n);
+  const mailOrDrive = /\b(?:gmail|correos?|emails?|mails?|bandeja|drive|inbox|spam)\b/.test(n);
+  return action && (explicit || (label && !mailOrDrive));
 }
 
 export function contactsSearchQuery(question) {
