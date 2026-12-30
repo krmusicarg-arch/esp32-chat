@@ -55,7 +55,7 @@ test("uses GOOGLECONTACTS_SEARCH_CONTACTS when query terms are present", async (
       assert.equal(body.connected_account_id, "ca_test");
       assert.equal(body.user_id, "member-test");
       assert.equal(body.arguments.query, "pediatra");
-      assert.equal(body.arguments.read_mask, "names,phoneNumbers,emailAddresses,organizations,birthdays,nicknames");
+      assert.equal(body.arguments.read_mask, "names,phoneNumbers,emailAddresses,birthdays,nicknames");
       return {
         ok: true,
         json: async () => ({
@@ -96,7 +96,7 @@ test("uses GOOGLECONTACTS_LIST_CONNECTIONS when listing contacts without a filte
     fetchImpl: async (url, options) => {
       assert.match(url, /GOOGLECONTACTS_LIST_CONNECTIONS$/);
       const body = JSON.parse(options.body);
-      assert.equal(body.arguments.person_fields, "names,phoneNumbers,emailAddresses,organizations,birthdays,nicknames");
+      assert.equal(body.arguments.person_fields, "names,phoneNumbers,emailAddresses,birthdays,nicknames");
       return {
         ok: true,
         json: async () => ({
@@ -142,6 +142,7 @@ test("matches reordered names, accents, prefixes and small typos across pages", 
     question: "Buscame en contactos Daniell Ruis",
     fetchImpl: async (url, options) => {
       const args = JSON.parse(options.body).arguments;
+      if (url.endsWith("LIST_CONTACT_GROUPS")) return { ok:true, json:async () => ({successful:true, data:{contactGroups:[]}}) };
       calls.push({ url, args });
       if (url.endsWith("SEARCH_CONTACTS")) return { ok: true, json: async () => ({ successful: true, data: { results: [] } }) };
       const data = args.page_token ? { connections: [daniel] } : { connections: [other], nextPageToken: "page2" };
@@ -151,6 +152,35 @@ test("matches reordered names, accents, prefixes and small typos across pages", 
   assert.equal(people[0].resourceName, "people/1");
   assert.equal(calls.length, 3);
   assert.equal(calls[2].args.page_token, "page2");
+});
+
+test("busca la etiqueta Familia por memberships y no por Empresa", async () => {
+  const calls = [];
+  const answer = await answerContacts({
+    supabase: { select:async () => [{connected_account_id:"ca", composio_user_id:"member"}] },
+    memberId:"member", apiKey:"test", question:"Mostrame los contactos de la etiqueta Familia",
+    fetchImpl:async (url, options) => {
+      const args = JSON.parse(options.body).arguments;
+      calls.push(url);
+      let data;
+      if (url.endsWith("LIST_CONTACT_GROUPS")) data = {contactGroups:[
+        {name:"Familia", resourceName:"contactGroups/familia"}]};
+      else if (url.endsWith("LIST_CONNECTIONS")) {
+        assert.match(args.person_fields, /memberships/);
+        data = args.page_token ? {connections:[
+          {names:[{displayName:"Luisina"}], memberships:[{contactGroupMembership:{contactGroupResourceName:"contactGroups/familia"}}]}
+        ]} : {connections:[{names:[{displayName:"Otro"}], organizations:[{name:"Familia"}]}], nextPageToken:"next"};
+      } else throw Error("unexpected action");
+      return {ok:true, json:async () => ({successful:true, data})};
+    },
+  });
+  assert.match(answer, /Luisina/);
+  assert.doesNotMatch(answer, /Otro/);
+  assert.equal(calls.length, 3);
+});
+
+test("quita Empresa del ranking de contactos", () => {
+  assert.equal(rankContacts([{names:[{displayName:"Otro"}], organizations:[{name:"Familia"}]}], "Familia").length, 0);
 });
 test("keeps personal names intact and ranks reversed or abbreviated names", () => {
   assert.equal(contactsSearchQuery("Buscame en contactos Carlos Ruiz"), "carlos ruiz");

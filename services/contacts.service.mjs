@@ -1,7 +1,9 @@
 const COMPOSIO_EXECUTE_BASE = "https://backend.composio.dev/api/v3.1/tools/execute";
 const SEARCH_URL = `${COMPOSIO_EXECUTE_BASE}/GOOGLECONTACTS_SEARCH_CONTACTS`;
 const LIST_URL = `${COMPOSIO_EXECUTE_BASE}/GOOGLECONTACTS_LIST_CONNECTIONS`;
-const PERSON_FIELDS = "names,phoneNumbers,emailAddresses,organizations,birthdays,nicknames";
+const GROUPS_URL = `${COMPOSIO_EXECUTE_BASE}/GOOGLECONTACTS_LIST_CONTACT_GROUPS`;
+const PERSON_FIELDS = "names,phoneNumbers,emailAddresses,birthdays,nicknames";
+const GROUP_PERSON_FIELDS = PERSON_FIELDS + ",memberships";
 
 const STOP = new Set(
   "a al con de del el en la las lo los me mi mis tu tus su sus para por un una unos unas y o que es son esta estan hay busca buscame buscas buscar buscarme busques encontra encontrame encontrar mostra mostrame mostrar muestra lista listame listar decime dime dame pasa pasame pasas cual cuales tengo tenemos tenes tengas tenga tengan tengamos necesito quiero ver guardado guardados guardada guardadas agendado agendados agendada agendadas registrado registrados registrada registradas cargado cargados cargada cargadas todos todas todo algun alguno alguna algunos algunas estos estas esos esas otro otra otros otras aparezca aparezcan contacto contactos google contacts agenda libreta directorio numero numeros telefono telefonos tel cel celular whatsapp mail mails email emails correo correos direccion direcciones cumpleanos nota notas dato datos info informacion"
@@ -30,7 +32,8 @@ export function isContactsRequest(question) {
 
 export function contactsSearchQuery(question) {
   const words = [...new Set(String(question || "").toLowerCase().match(/[\p{L}\p{N}]+/gu) || [])]
-    .filter((w) => w.length > 1 && !STOP.has(fold(w)))
+    .filter((w) => w.length > 1 && !STOP.has(fold(w))
+      && !/^(?:etiqueta|etiquetas|etiquetados|etiquetadas|etiquetado|etiquetada|grupo|grupos|label|labels|como|pertenecen|pertenece)$/u.test(fold(w)))
     .map(singularizeTerm)
     .slice(0, 5);
   return words.join(" ");
@@ -80,7 +83,6 @@ function contactWords(person) {
   const values = [
     ...(person?.names || []).flatMap(n => [n.displayName, n.givenName, n.familyName, n.middleName]),
     ...(person?.nicknames || []).map(n => n.value),
-    ...(person?.organizations || []).flatMap(n => [n.name, n.title]),
     ...(person?.emailAddresses || []).map(n => n.value),
     ...(person?.phoneNumbers || []).map(n => n.value),
   ];
@@ -105,7 +107,13 @@ export function rankContacts(people, query) {
   }).filter(item => item.matched > 0)
     .sort((a, b) => b.matched - a.matched || b.score - a.score);
 }
-export async function searchGoogleContacts({ apiKey, integration, question, fetchImpl = fetch }) {
+
+export function belongsToContactGroup(person, resourceName) {
+  return (person?.memberships || []).some(m =>
+    m?.contactGroupMembership?.contactGroupResourceName === resourceName);
+}
+
+export async function searchGoogleContacts({ apiKey, integration, question, fetchImpl = fetch, onGroup = () => {} }) {
   if (!apiKey || !integration?.connected_account_id || !integration?.composio_user_id) {
     throw new Error("contacts_not_connected");
   }
@@ -129,6 +137,39 @@ export async function searchGoogleContacts({ apiKey, integration, question, fetc
   if (!query) {
     return extractPeople(await call(LIST_URL, { page_size: 10, person_fields: PERSON_FIELDS }), false);
   }
+  // Google labels are contact groups. Resolve the label name to its resource
+  // name, then read memberships across all contact pages.
+  const explicitGroup = /\b(?:etiqueta|etiquetas|etiquetados|etiquetadas|etiquetado|etiquetada|grupo|grupos|label|labels)\b/.test(fold(question));
+  let groups = [], groupToken, groupError;
+  const groupTokens = new Set();
+  try {
+    do {
+      const data = await call(GROUPS_URL, { page_size: 1000, ...(groupToken ? { page_token: groupToken } : {}) });
+      if (!data || typeof data !== "object") throw Error("contacts_unavailable");
+      groups.push(...(data.contactGroups || []));
+      groupToken = data.nextPageToken || data.next_page_token;
+      if (groupToken && groupTokens.has(groupToken)) throw Error("contacts_unavailable");
+      if (groupToken) groupTokens.add(groupToken);
+    } while (groupToken);
+  } catch (error) { groupError = error; }
+  if (groupError && explicitGroup) throw groupError;
+  const group = !groupError && groups.find(g => normalizeMatch(g.name) === normalizeMatch(query));
+  if (group?.resourceName) {
+    onGroup(group.name);
+    const members = [], tokens = new Set();
+    let pageToken;
+    do {
+      const data = await call(LIST_URL, { page_size: 1000, person_fields: GROUP_PERSON_FIELDS,
+        ...(pageToken ? { page_token: pageToken } : {}) });
+      if (!data || typeof data !== "object") throw Error("contacts_unavailable");
+      members.push(...extractPeople(data, false).filter(p => belongsToContactGroup(p, group.resourceName)));
+      pageToken = data.nextPageToken || data.next_page_token;
+      if (pageToken && tokens.has(pageToken)) throw Error("contacts_unavailable");
+      if (pageToken) tokens.add(pageToken);
+    } while (pageToken);
+    return members;
+  }
+  if (explicitGroup) throw Error("contact_group_not_found");
   let people = [];
   try {
     people = extractPeople(await call(SEARCH_URL, { query, page_size: 30, read_mask: PERSON_FIELDS }), true);
@@ -215,11 +256,17 @@ export async function answerContacts({ supabase, memberId, apiKey, question, fet
     if (!integration) {
       return "Este integrante todavía no tiene Google Contacts conectado en Composio.";
     }
-    const people = await searchGoogleContacts({ apiKey, integration, question, fetchImpl });
+    let groupName;
+    const people = await searchGoogleContacts({ apiKey, integration, question, fetchImpl, onGroup:name => { groupName = name; } });
+    if (groupName) return people.length
+      ? "Contactos de la etiqueta " + groupName + ":\n" + formatContacts(people).replace(/^Encontré estos contactos:\n/, "")
+      : "La etiqueta " + groupName + " no tiene contactos.";
     const query = contactsSearchQuery(question);
     const partial = query && people.length && !rankContacts(people, query).some(item => item.matched === item.total);
     return partial ? "No encontré una coincidencia completa. Estas son opciones parciales:\n" + formatContacts(people) : formatContacts(people);
   } catch (error) {
+    if (error?.message === "contact_group_not_found")
+      return "No encontré esa etiqueta en Google Contacts. ¿Me decís su nombre exacto?";
     console.error("[Contacts] lookup failed:", JSON.stringify({
       code: error?.message || "contacts_unavailable",
       ...(Number.isInteger(error?.status) ? { status: error.status } : {}),
