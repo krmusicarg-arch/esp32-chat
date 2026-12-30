@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { taskSpeech, taskSpeechText } from "./lib/task_speech.mjs";
+import { taskSpeech, taskSpeechText, taskListChecksum } from "./lib/task_speech.mjs";
 
 test("resume hasta tres tareas y normaliza espacios", () => {
   assert.equal(taskSpeechText([]), "No hay tareas pendientes.");
@@ -19,4 +19,9 @@ test("las tareas siguen disponibles si falla la voz", async () => {
   const result = await taskSpeech([], async () => { throw Error("offline"); }, {enabled:true});
   assert.equal(result.speechText, "No hay tareas pendientes.");
   assert.equal(result.speechAudio, undefined);
+});
+
+test("checksum estable con texto UTF-8", () => {
+  assert.equal(taskListChecksum([{id:"1",description:"Pagar gas"},{id:"2",description:"Llamar a mamá"}]), "abc7377b");
+  assert.notEqual(taskListChecksum([{id:"1",description:"Pagar luz"}]), taskListChecksum([{id:"1",description:"Pagar gas"}]));
 });
