@@ -182,6 +182,39 @@ test("busca la etiqueta Familia por memberships y no por Empresa", async () => {
 test("quita Empresa del ranking de contactos", () => {
   assert.equal(rankContacts([{names:[{displayName:"Otro"}], organizations:[{name:"Familia"}]}], "Familia").length, 0);
 });
+
+test("lee etiquetas y membresías con formatos anidados y snake_case", async () => {
+  const answer = await answerContacts({
+    supabase:{select:async () => [{connected_account_id:"ca", composio_user_id:"member"}]},
+    memberId:"member", apiKey:"test", question:"Mostrame los contactos de la etiqueta Familia",
+    fetchImpl:async (url, options) => {
+      const args = JSON.parse(options.body).arguments;
+      let data;
+      if (url.endsWith("LIST_CONTACT_GROUPS")) {
+        data = args.page_token
+          ? {contact_groups:[{formatted_name:"Familia", resource_name:"contactGroups/123"}]}
+          : {contact_groups:[], next_page_token:"next"};
+      } else if (url.endsWith("LIST_CONNECTIONS")) {
+        data = {connections:[{names:[{displayName:"Luisina"}], memberships:[
+          {contact_group_membership:{contact_group_resource_name:"contactGroups/123"}}]}]};
+      } else throw Error("unexpected action");
+      return {ok:true, json:async () => ({successful:true, data:{response_data:{data}}})};
+    },
+  });
+  assert.match(answer, /Familia/);
+  assert.match(answer, /Luisina/);
+});
+
+test("indica las etiquetas de la cuenta conectada cuando no coincide", async () => {
+  const answer = await answerContacts({
+    supabase:{select:async () => [{connected_account_id:"ca", composio_user_id:"member"}]},
+    memberId:"member", apiKey:"test", question:"Mostrame los contactos de la etiqueta Familia",
+    fetchImpl:async () => ({ok:true, json:async () => ({successful:true, data:{
+      contactGroups:[{name:"Amigos", resourceName:"contactGroups/1"}]}})}),
+  });
+  assert.match(answer, /cuenta de Google Contacts conectada/);
+  assert.match(answer, /Amigos/);
+});
 test("keeps personal names intact and ranks reversed or abbreviated names", () => {
   assert.equal(contactsSearchQuery("Buscame en contactos Carlos Ruiz"), "carlos ruiz");
   const people = [{ names: [{ displayName: "Ruiz, Daniel" }] }, { names: [{ displayName: "Daniel Gómez" }] }];
