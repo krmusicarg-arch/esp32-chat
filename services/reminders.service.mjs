@@ -1,3 +1,5 @@
+import { isBirthdayContent } from "./birthday_terms.mjs";
+
 export async function getUpcomingReminders(supabase, {
   now,
   hours = 24,
@@ -16,11 +18,12 @@ export async function getUpcomingReminders(supabase, {
   } else {
     query.set("scheduled_at", `lte.${cutoff}`);
   }
-  return supabase.select("reminders", query);
+  return (await supabase.select("reminders", query)).filter(r => !isBirthdayContent([r.title, r.description].join(" ")));
 }
 
 export async function saveReminders(supabase, { memberId, sourceMessageId, reminders }) {
   for (const [index, reminder] of reminders.entries()) {
+    if (isBirthdayContent([reminder.title, reminder.description].join(" "))) continue;
     await supabase.rpc("create_family_reminder", {
       p_task_id: reminder.taskId || null,
       p_title: reminder.title,

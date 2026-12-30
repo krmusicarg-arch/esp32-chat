@@ -1,3 +1,4 @@
+import { isBirthdayContent } from "./birthday_terms.mjs";
 import { embedMemory, cosineSimilarity, EMBEDDING_MODEL, indexMemory } from "./semantic_memory.service.mjs";
 export const MEMORY_CATEGORIES = new Set([
   "IDENTITY",
@@ -84,7 +85,7 @@ export async function getMemories(supabase, {
     return Boolean(name && (" " + text.replace(/[^a-z0-9]+/g, " ") + " ").includes(" " + name + " "));
   };
   const unique = new Map([...familyRows, ...personalRows, ...externalRows].map(row => [row.id, row]));
-  const rows = [...unique.values()].filter(row =>
+  const rows = [...unique.values()].filter(row => !isBirthdayContent(row.content) &&
     (row.memory_scope === "FAMILY" || (row.memory_scope === "PERSONAL" && (subjects.includes(row.subject_member_id) || (!row.subject_member_id && externalMentioned(row)))))
     && row.active !== false && Number(row.confidence ?? 0) >= MIN_MEMORY_CONFIDENCE
     && (historical || !row.valid_until || new Date(row.valid_until) > now)
@@ -150,6 +151,7 @@ export async function saveMemories(supabase, {
   embeddingOptions = null,
 }) {
   for (const memory of memories) {
+    if (isBirthdayContent(memory.content)) continue;
     const temporal = Boolean((memory.memoryId && ["CORRECTION","CHANGE","END"].includes(memory.changeKind)) || (!memory.memoryId && memory.effectiveAt));
     const id = await supabase.rpc(temporal ? "save_temporal_family_memory" : "save_scoped_family_memory", {
       p_memory_id: memory.memoryId || null,

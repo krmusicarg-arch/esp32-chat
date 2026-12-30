@@ -1,3 +1,5 @@
+import { isBirthdayContent } from "./birthday_terms.mjs";
+
 function conciseList(items, format) {
   return items.length ? items.map(format).join("; ") : "ninguna";
 }
@@ -35,6 +37,7 @@ export async function getPendingFollowups(supabase, { memberId, limit = 5 }) {
 
 export async function saveFollowups(supabase, { memberId, followups }) {
   for (const followup of followups) {
+    if (isBirthdayContent(followup.question)) continue;
     await supabase.rpc("save_family_followup", {
       p_member_id: followup.memberId || memberId,
       p_memory_id: followup.memoryId || null,
@@ -121,7 +124,7 @@ export function buildFamilyContext({
     )}.`] : []),
     "Usa estos datos solo cuando sean pertinentes. No inventes detalles.",
     "Las memorias pueden referirse a cualquier integrante; distingue siempre a la persona mencionada y no atribuyas sus datos a quien habla.",
-    "Al responder sobre cumpleaños, incluye todas las memorias IMPORTANT_EVENTS o FAMILY cuyo contenido mencione un cumpleaños, aunque subject_member_id sea null; null solo indica que el dato no está vinculado a un integrante activo. Usa el nombre de la persona que aparezca en el contenido y no descartes cumpleaños de amigos u otras personas externas a la familia.",
+    "Los cumpleaños se consultan en Google Contacts. No infieras fechas de cumpleaños a partir de memorias o conversaciones.",
     "No afirmes que enviaste un aviso fuera de esta conversación.",
   ].join(" ");
 }
