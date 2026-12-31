@@ -37,3 +37,18 @@ test("mensual limita el día al último del mes", () => {
   }, new Date("2027-02-10T12:00:00Z"));
   assert.equal(next.toISOString(), "2027-02-28T12:00:00.000Z");
 });
+
+test("el 31 muestra la promoción del jueves aunque ya sean más de las 9", async () => {
+  const now = new Date("2026-12-31T15:00:00Z"); // 12:00 en Córdoba
+  const rows = [
+    {id:"a", title:"Carrefour pendiente", scheduled_at:"2026-12-31T12:00:00Z", recurrence_rule:"weekly"},
+    {id:"b", title:"Carrefour entregado", scheduled_at:"2027-01-07T12:00:00Z", recurrence_rule:"weekly"},
+    {id:"c", title:"Primera vez el 7", scheduled_at:"2027-01-07T12:00:00Z", recurrence_rule:"weekly"},
+    {id:"d", title:"Miércoles anterior", scheduled_at:"2026-12-30T12:00:00Z", recurrence_rule:"weekly"},
+  ];
+  const supabase = {select:async table => table === "reminders_with_schedule" ? rows
+    : [{reminder_id:"b", sent_at:"2026-12-31T12:05:00Z"}]};
+  const result = await getUpcomingReminders(supabase, {now, hours:24});
+  assert.deepEqual(result.map(r => r.id).sort(), ["a","b"]);
+  assert.ok(result.every(r => r.scheduled_at === "2026-12-31T12:00:00.000Z"));
+});

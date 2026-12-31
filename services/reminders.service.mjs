@@ -1,11 +1,12 @@
 import { isBirthdayContent } from "./birthday_terms.mjs";
-import { nextReminderOccurrence } from "./reminder_occurrences.mjs";
+import { nextReminderOccurrence, previousReminderOccurrence, startOfReminderDay } from "./reminder_occurrences.mjs";
 
 export async function getUpcomingReminders(supabase, {
   now,
   hours = 24,
   limit = 5,
   includeRecurring = false,
+  timeZone = "America/Argentina/Cordoba",
 }) {
   const cutoff = new Date(now.getTime() + hours * 60 * 60 * 1000).toISOString();
   const query = new URLSearchParams({
@@ -30,9 +31,33 @@ export async function getUpcomingReminders(supabase, {
     rows.push(...page);
     if (page.length < 500) break;
   }
+  const dayStart = startOfReminderDay(now, timeZone);
+  const todayCandidates = new Map();
+  for (const r of rows) {
+    if (!r.id) continue;
+    const previous = previousReminderOccurrence(r);
+    if (previous && previous >= dayStart && previous <= now) todayCandidates.set(r.id, previous);
+  }
+  const sentToday = new Set();
+  const ids = [...todayCandidates.keys()];
+  for (let i=0; i<ids.length; i+=100) {
+    const deliveryQuery = new URLSearchParams({
+      select:"reminder_id,sent_at", channel:"eq.esp32",
+      reminder_id:"in.(" + ids.slice(i,i+100).join(",") + ")",
+      sent_at:"gte." + dayStart.toISOString(), limit:"1000",
+    });
+    const deliveries = await supabase.select("notification_deliveries", deliveryQuery);
+    for (const d of deliveries) {
+      const sent = Date.parse(d.sent_at);
+      if (sent >= dayStart.getTime() && sent <= now.getTime()) sentToday.add(d.reminder_id);
+    }
+  }
   return rows.filter(r => !isBirthdayContent([r.title, r.description].join(" "))).flatMap(r => {
-    const next = nextReminderOccurrence(r, now);
-    return next && next.getTime() >= now.getTime() && next.getTime() <= Date.parse(cutoff)
+    const recurring = ["daily","weekly","monthly"].includes(r.recurrence_rule);
+    const next = sentToday.has(r.id) ? todayCandidates.get(r.id)
+      : nextReminderOccurrence(r, recurring ? dayStart : now);
+    const lower = recurring ? dayStart.getTime() : now.getTime();
+    return next && next.getTime() >= lower && next.getTime() <= Date.parse(cutoff)
       ? [{...r, scheduled_at:next.toISOString()}] : [];
   }).sort((a,b) => Date.parse(a.scheduled_at)-Date.parse(b.scheduled_at)).slice(0,limit);
 }

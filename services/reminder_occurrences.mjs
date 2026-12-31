@@ -23,6 +23,27 @@ function fromWall(wall, fmt) {
   // En un salto horario sin hora local equivalente, elegir la hora posterior.
   return Math.max(...candidates);
 }
+function safeFormatter(zone) {
+  try { const f = formatter(zone || DEFAULT_ZONE); f.format(new Date()); return f; }
+  catch { return formatter(DEFAULT_ZONE); }
+}
+
+export function startOfReminderDay(now, zone = DEFAULT_ZONE) {
+  const fmt = safeFormatter(zone);
+  const d = new Date(wallTime(now.getTime(), fmt));
+  return new Date(fromWall(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()), fmt));
+}
+
+export function previousReminderOccurrence(row) {
+  const start = Date.parse(row.scheduled_at);
+  if (!Number.isFinite(start) || !["daily","weekly","monthly"].includes(row.recurrence_rule)) return null;
+  const fmt = safeFormatter(row.recurrence_timezone);
+  const wall = wallTime(start, fmt);
+  const previous = row.recurrence_rule === "monthly"
+    ? addMonths(wall, -1, row.anchor_day || new Date(wall).getUTCDate())
+    : wall - (row.recurrence_rule === "weekly" ? 7 : 1) * DAY;
+  return new Date(fromWall(previous, fmt));
+}
 function addMonths(wall, count, anchor) {
   const d = new Date(wall);
   const first = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth()+count, 1));
@@ -36,9 +57,7 @@ export function nextReminderOccurrence(row, now) {
   if (!Number.isFinite(start)) return null;
   const rule = row.recurrence_rule;
   if (start >= now.getTime() || !["daily","weekly","monthly"].includes(rule)) return new Date(start);
-  let fmt;
-  try { fmt = formatter(row.recurrence_timezone || DEFAULT_ZONE); fmt.format(now); }
-  catch { fmt = formatter(DEFAULT_ZONE); }
+  const fmt = safeFormatter(row.recurrence_timezone);
   const initial = wallTime(start, fmt);
   const current = wallTime(now.getTime(), fmt);
   let candidate;
