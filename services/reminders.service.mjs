@@ -17,8 +17,14 @@ export async function getUpcomingReminders(supabase, {
     query.set("or", `(scheduled_at.lte.${cutoff},recurrence_rule.neq.none)`);
   } else {
     query.set("scheduled_at", `lte.${cutoff}`);
+    query.append("scheduled_at", `gte.${now.toISOString()}`);
   }
-  return (await supabase.select("reminders_with_schedule", query)).filter(r => !isBirthdayContent([r.title, r.description].join(" ")));
+  return (await supabase.select("reminders_with_schedule", query)).filter(r => {
+    if (isBirthdayContent([r.title, r.description].join(" "))) return false;
+    if (includeRecurring) return true;
+    const scheduled = Date.parse(r.scheduled_at);
+    return Number.isFinite(scheduled) && scheduled >= now.getTime() && scheduled <= Date.parse(cutoff);
+  });
 }
 
 export async function saveReminders(supabase, { memberId, sourceMessageId, reminders }) {
