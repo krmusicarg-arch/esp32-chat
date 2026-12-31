@@ -52,7 +52,8 @@ function createMockSupabase(overrides = {}) {
     calls,
     async select(table, query) {
       calls.push({ table, query });
-      return Array.isArray(data[table]) ? data[table].slice() : [];
+      const rows = data[table === "reminders_with_schedule" ? "reminders" : table];
+      return Array.isArray(rows) ? rows.slice() : [];
     },
   };
 }

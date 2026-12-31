@@ -14,16 +14,17 @@ export async function getUpcomingReminders(supabase, {
     limit: String(limit),
   });
   if (includeRecurring) {
-    query.set("or", `(scheduled_at.lte.${cutoff},recurrence_rule.eq.weekly)`);
+    query.set("or", `(scheduled_at.lte.${cutoff},recurrence_rule.neq.none)`);
   } else {
     query.set("scheduled_at", `lte.${cutoff}`);
   }
-  return (await supabase.select("reminders", query)).filter(r => !isBirthdayContent([r.title, r.description].join(" ")));
+  return (await supabase.select("reminders_with_schedule", query)).filter(r => !isBirthdayContent([r.title, r.description].join(" ")));
 }
 
 export async function saveReminders(supabase, { memberId, sourceMessageId, reminders }) {
   for (const [index, reminder] of reminders.entries()) {
     if (isBirthdayContent([reminder.title, reminder.description].join(" "))) continue;
+    if (!["daily", "weekly", "monthly"].includes(reminder.recurrenceRule) || !reminder.scheduledAt) continue;
     await supabase.rpc("create_family_reminder", {
       p_task_id: reminder.taskId || null,
       p_title: reminder.title,

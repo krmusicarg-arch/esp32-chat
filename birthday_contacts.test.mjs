@@ -57,7 +57,7 @@ test("cumpleaños próximos cruzan el año en horario argentino", () => {
 test("no guarda cumpleaños en reminders", async () => {
   const calls = [];
   await saveReminders({rpc:async (...args)=>calls.push(args)}, {memberId:"m",sourceMessageId:"s",
-    reminders:[{title:"Cumpleaños de Daniel"},{title:"Pagar gas",scheduledAt:"2027-01-01"}]});
+    reminders:[{title:"Cumpleaños de Daniel"},{title:"Pagar gas",scheduledAt:"2027-01-01",recurrenceRule:"weekly"}]});
   assert.equal(calls.length,1);
   assert.equal(calls[0][1].p_title,"Pagar gas");
   assert.equal(isBirthdayContent("Cumpleaños de Daniel"),true);

@@ -100,7 +100,7 @@ class MemorySupabase {
   rpcCalls = [];
 
   async select(table, query = new URLSearchParams()) {
-    let rows = [...(this.tables[table] || [])];
+    let rows = [...(this.tables[table === "reminders_with_schedule" ? "reminders" : table] || [])];
     for (const [key, condition] of query.entries()) {
       if (key === "select" || key === "order" || key === "limit" || key === "or") continue;
       if (condition.startsWith("eq.")) {
