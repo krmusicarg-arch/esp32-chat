@@ -1,4 +1,5 @@
 import { isBirthdayContent } from "./birthday_terms.mjs";
+import { nextReminderOccurrence } from "./reminder_occurrences.mjs";
 
 export async function getUpcomingReminders(supabase, {
   now,
@@ -15,16 +16,25 @@ export async function getUpcomingReminders(supabase, {
   });
   if (includeRecurring) {
     query.set("or", `(scheduled_at.lte.${cutoff},recurrence_rule.neq.none)`);
-  } else {
-    query.set("scheduled_at", `lte.${cutoff}`);
-    query.append("scheduled_at", `gte.${now.toISOString()}`);
+    return (await supabase.select("reminders_with_schedule", query))
+      .filter(r => !isBirthdayContent([r.title, r.description].join(" ")));
   }
-  return (await supabase.select("reminders_with_schedule", query)).filter(r => {
-    if (isBirthdayContent([r.title, r.description].join(" "))) return false;
-    if (includeRecurring) return true;
-    const scheduled = Date.parse(r.scheduled_at);
-    return Number.isFinite(scheduled) && scheduled >= now.getTime() && scheduled <= Date.parse(cutoff);
-  });
+  // Una fecha guardada antigua puede pertenecer a una serie todavía activa.
+  query.set("or", `(recurrence_rule.neq.none,and(scheduled_at.gte.${now.toISOString()},scheduled_at.lte.${cutoff}))`);
+  query.set("order", "scheduled_at.asc,id.asc");
+  query.set("limit", "500");
+  const rows = [];
+  for (let offset=0; ; offset+=500) {
+    query.set("offset", String(offset));
+    const page = await supabase.select("reminders_with_schedule", query);
+    rows.push(...page);
+    if (page.length < 500) break;
+  }
+  return rows.filter(r => !isBirthdayContent([r.title, r.description].join(" "))).flatMap(r => {
+    const next = nextReminderOccurrence(r, now);
+    return next && next.getTime() >= now.getTime() && next.getTime() <= Date.parse(cutoff)
+      ? [{...r, scheduled_at:next.toISOString()}] : [];
+  }).sort((a,b) => Date.parse(a.scheduled_at)-Date.parse(b.scheduled_at)).slice(0,limit);
 }
 
 export async function saveReminders(supabase, { memberId, sourceMessageId, reminders }) {
